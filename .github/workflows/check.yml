@@ -58,6 +58,9 @@ jobs:
       - name: Build for the host
         run: moon build --target native --release
 
+      - name: Docs in sync
+        run: bash scripts/sync_readme.sh --check
+
       - name: Every command, end to end
         run: YAMLKIT_TARGET=native bash scripts/smoke.sh
 
