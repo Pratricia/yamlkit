@@ -1,0 +1,9 @@
+---
+server:
+  port: 9090
+  tls:
+    enabled: true
+    ca: /etc/ssl/ca.pem
+logging:
+  level: debug
+  format: json

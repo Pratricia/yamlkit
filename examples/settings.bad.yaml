@@ -1,0 +1,6 @@
+---
+server:
+  host: 123
+  port: 70000
+  tls: yes
+extra: 1

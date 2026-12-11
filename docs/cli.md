@@ -1,0 +1,195 @@
+# Command reference
+
+```text
+yamlkit <command> [options] [file...]
+```
+
+Every command prints results on stdout, problems on stderr, and answers with
+one of three exit codes:
+
+| Code | Meaning |
+|---|---|
+| `0` | clean, or the requested result |
+| `1` | findings, or the files differ |
+| `2` | bad usage, or a file could not be read or written |
+
+`-h` / `--help` works on every command. Flags accept both `--flag value` and
+`--flag=value`.
+
+---
+
+## lint
+
+```text
+yamlkit lint [--config FILE] [--format text|json|sarif]
+             [--min-severity LEVEL] [--fix] [-q] FILE...
+```
+
+| Flag | Meaning |
+|---|---|
+| `--config FILE` | read `max-line-length` and `rules` from FILE |
+| `--format text` | `file:line:column: [severity] rule: message` (default) |
+| `--format json` | array of objects, one per finding |
+| `--format sarif` | SARIF 2.1.0 for GitHub code scanning |
+| `--min-severity LEVEL` | hide findings below `info`, `warning` or `error` |
+| `--max-severity LEVEL` | alias kept for the first release |
+| `-q`, `--quiet` | only errors |
+| `--strict` | show info findings too |
+| `--fix` | repair the safe findings in place, then report the rest |
+
+`--fix` rewrites the file only when something changed. It fixes line endings,
+trailing whitespace outside block scalars, the final newline, `# ` before
+comment text and a missing `---`. See [rules.md](rules.md).
+
+## fmt
+
+```text
+yamlkit fmt [--indent N] [--layout block|flow|auto]
+            [--quotes minimal|single|double] [--sort]
+            [--check] [-w|--write] FILE...
+```
+
+| Flag | Meaning |
+|---|---|
+| `--indent N` | spaces per level (default 2) |
+| `--layout block` | block collections |
+| `--layout flow` | flow collections, one line |
+| `--layout auto` | keep the collection's own layout (default) |
+| `--quotes minimal` | quote only when YAML requires it (default) |
+| `--quotes single` | single-quote every string |
+| `--quotes double` | double-quote every string |
+| `--sort` | sort mapping keys |
+| `--check` | print files that would change, exit `1` |
+| `-w`, `--write` | rewrite files in place |
+
+Without `--check` or `-w`, the formatted document goes to stdout. Formatting
+is idempotent and keeps comments.
+
+## get
+
+```text
+yamlkit get <path> <file> [--json|--yaml|--raw] [--format F]
+            [--all] [--indent N]
+```
+
+| Flag | Meaning |
+|---|---|
+| `--yaml` | print the value as YAML (default) |
+| `--json` | print the value as JSON |
+| `--raw` | print a string scalar without quotes |
+| `--format F` | same as the three flags above |
+| `--all` | print every match of a wildcard path |
+| `--indent N` | JSON indentation (default 2) |
+
+Exit `1` when the path matches nothing. A path without a wildcard must match
+exactly one value.
+
+## set
+
+```text
+yamlkit set <path> <value> <file> [-i|--in-place]
+```
+
+Writes the new document to stdout, or back to the file with `-i`. Missing
+intermediate mappings are created, so `set a.b.c 1` works on a document with
+only `a`. The value is read as YAML: `42` becomes a number, `true` a boolean,
+`text` a string.
+
+## unset
+
+```text
+yamlkit unset <path> <file> [-i|--in-place]
+```
+
+Removes a mapping entry or a sequence item. A path that does not exist is not
+an error; the document is returned unchanged.
+
+## merge
+
+```text
+yamlkit merge [--append-arrays] [-i|--in-place] <base> <overlay...>
+```
+
+Mappings merge recursively and later files win. Sequences are replaced unless
+`--append-arrays` is given. With `-i`, the result goes back into `<base>`.
+
+## diff
+
+```text
+yamlkit diff <before> <after> [--json]
+```
+
+Default output is one line per change:
+
+```text
++ path: value          added
+- path: value          removed
+~ path: old -> new    replaced
+```
+
+`--json` emits `{"op":"add|remove|replace","path":...,"value":...}` or
+`{"op":"replace","path":...,"before":...,"after":...}`. Exit `1` when the
+documents differ, `0` when they are structurally equal.
+
+## check
+
+```text
+yamlkit check --schema <schema.yaml> <file...>
+```
+
+Validates documents against a JSON Schema subset: `type`, `enum`, `required`,
+`properties`, `additionalProperties`, `items`, `minimum`, `maximum`,
+`minLength`, `maxLength`, `minItems`, `maxItems`, `nullable`. Findings are
+printed as `file: $path: message`; exit `1` if any.
+
+## gen
+
+```text
+yamlkit gen [--name Root] <sample.yaml>
+```
+
+Emits MoonBit structs for every mapping shape in the sample, with
+`#derive(@json.ToJson, @json.FromJson, Debug, Eq)`. Keys become identifiers
+(`my-key` → `my_key`, `type` → `type_`), arrays of mappings become
+`Array[Struct]`, and scalars are typed from their content.
+
+## info
+
+```text
+yamlkit info <file...>
+```
+
+Prints documents, nodes, mappings, sequences, scalars and the maximum depth
+per file. Useful before deciding whether a file needs splitting.
+
+## rules
+
+```text
+yamlkit rules
+```
+
+Lists every rule with its default severity and one-line description.
+
+## version
+
+```text
+yamlkit version
+```
+
+Prints the library version, which a test keeps in step with `moon.mod`.
+
+## Configuration file
+
+`--config` takes a YAML file:
+
+```yaml
+max-line-length: 100
+rules:
+  key-order: off
+  truthy: error
+  sexagesimal: off
+```
+
+Values are `off`, `info`, `warning` or `error`. `true` keeps the default and
+`false` silences the rule. Unknown rule names are ignored, so a config written
+for a newer release still works.

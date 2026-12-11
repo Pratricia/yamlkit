@@ -1,0 +1,8 @@
+# a small file used to show `fmt`
+b: 2
+a:
+  - one
+  - two
+c:
+  z: 1
+  y: 2

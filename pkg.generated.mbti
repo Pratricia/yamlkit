@@ -1,0 +1,154 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "Pratricia/yamlkit"
+
+import {
+  "moonbitlang/core/json",
+  "moonbitstack/moonyaml",
+}
+
+// Values
+pub fn config_from_yaml(String) -> LintConfig
+
+pub fn count_by_rule(Array[Diagnostic]) -> Array[(String, Int32)]
+
+pub fn default_style() -> @moonyaml.Style
+
+pub fn diff_nodes(@moonyaml.Node, @moonyaml.Node) -> Array[DiffOp]
+
+pub fn fix_source(LintConfig, String, String) -> (String, Array[Diagnostic])
+
+pub fn format_node(@moonyaml.Node, @moonyaml.Style) -> @moonyaml.Node
+
+pub fn format_source(String, @moonyaml.Style) -> String raise @moonyaml.Refused
+
+pub fn generate_types(@moonyaml.Node, String) -> String
+
+pub fn get_path(@moonyaml.Node, Array[Segment]) -> @moonyaml.Node?
+
+pub fn json_escape(StringView) -> String
+
+pub fn key_text(@moonyaml.Node) -> String
+
+pub fn lint_source(LintConfig, String, String) -> (Array[Diagnostic], LintSummary)
+
+pub fn merge_nodes(@moonyaml.Node, @moonyaml.Node, Bool) -> @moonyaml.Node
+
+pub fn node_stats(@moonyaml.Node) -> NodeStats
+
+pub fn parse_path(StringView) -> Array[Segment] raise PathError
+
+pub fn path_to_string(Array[Segment]) -> String
+
+pub let program_name : String
+
+pub fn render_json(Array[Diagnostic]) -> String
+
+pub fn render_sarif(Array[Diagnostic], String) -> String
+
+pub let rule_catalog : Array[(String, Severity, String)]
+
+pub fn run(Array[String]) -> Int32
+
+pub fn select_path(@moonyaml.Node, Array[Segment]) -> Array[@moonyaml.Node]
+
+pub fn set_path(@moonyaml.Node, Array[Segment], @moonyaml.Node) -> @moonyaml.Node
+
+pub fn sort_diagnostics(Array[Diagnostic]) -> Unit
+
+pub fn style_from_options(Int32, String, String, Bool) -> @moonyaml.Style
+
+pub fn to_json_text(@moonyaml.Node, Int32) -> String
+
+pub fn to_yaml(@moonyaml.Node) -> String
+
+pub fn unset_path(@moonyaml.Node, Array[Segment]) -> @moonyaml.Node
+
+pub fn validate_schema(@json.Json, @json.Json) -> Array[SchemaIssue]
+
+pub fn value_from_text(String) -> @moonyaml.Node
+
+pub let version : String
+
+pub fn worst_severity(Array[Diagnostic]) -> Severity
+
+// Errors
+pub suberror PathError {
+  PathError(String)
+}
+
+// Types and methods
+pub(all) struct Diagnostic {
+  file : String
+  line : Int32
+  column : Int32
+  rule : String
+  severity : Severity
+  message : String
+}
+pub fn Diagnostic::at_least(Self, Severity) -> Bool
+pub fn Diagnostic::new(String, Int32, Int32, String, Severity, String) -> Self
+pub fn Diagnostic::to_text(Self) -> String
+
+pub(all) enum DiffOp {
+  Added(String, @moonyaml.Node)
+  Removed(String, @moonyaml.Node)
+  Changed(String, @moonyaml.Node, @moonyaml.Node)
+}
+
+pub(all) struct GeneratedStruct {
+  name : String
+  fields : Array[(String, String)]
+}
+
+pub(all) struct LintConfig {
+  rules : Map[String, Severity]
+  mut max_line_length : Int32
+}
+pub fn LintConfig::keep(Self, Severity) -> Unit
+pub fn LintConfig::new() -> Self
+pub fn LintConfig::set(Self, String, Severity) -> Unit
+pub fn LintConfig::severity(Self, String) -> Severity
+
+pub(all) struct LintSummary {
+  documents : Int32
+  scalars : Int32
+  anchors : Int32
+  aliases : Int32
+  max_depth : Int32
+  lines : Int32
+}
+
+pub(all) struct NodeStats {
+  mut nodes : Int32
+  mut mappings : Int32
+  mut sequences : Int32
+  mut scalars : Int32
+  mut max_depth : Int32
+}
+
+pub(all) struct SchemaIssue {
+  path : String
+  message : String
+}
+
+pub(all) enum Segment {
+  Key(String)
+  Index(Int32)
+  Wildcard
+}
+pub fn Segment::describe(Self) -> String
+
+#derive(Eq)
+pub(all) enum Severity {
+  Error
+  Warning
+  Info
+  Off
+}
+pub fn Severity::from_string(StringView) -> Self
+pub fn Severity::label(Self) -> String
+pub fn Severity::rank(Self) -> Int32
+
+// Type aliases
+
+// Traits
