@@ -314,6 +314,11 @@ SARIF output plugs into GitHub code scanning:
 
 ## Using the library
 
+```bash
+moon add Pratricia/yamlkit
+moon add moonbitstack/moonyaml   # only for the Node API used below
+```
+
 ```mbt check
 ///|
 test "README example" {
