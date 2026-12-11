@@ -16,6 +16,11 @@ one of three exit codes:
 `-h` / `--help` works on every command. Flags accept both `--flag value` and
 `--flag=value`.
 
+Where a command takes files, it also takes directories: `lint`, `fmt`,
+`check` and `info` walk each directory for `*.yaml` and `*.yml`, skip `.git`,
+`_build`, `.mooncakes` and `node_modules`, and process the result in sorted
+order. A directory with no YAML files is a usage error (`2`).
+
 ---
 
 ## lint

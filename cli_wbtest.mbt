@@ -280,3 +280,31 @@ test "cli: gen can be pointed at one document" {
   write_text(path, "---\nname: first\n---\nport: 8080\n")
   assert_eq(run(["gen", "--name", "Second", "--document", "1", path]), 0)
 }
+
+///|
+fn ensure_dir(path : String) -> Unit {
+  if !@fs.path_exists(path) {
+    @fs.create_dir(path) catch {
+      _ => ()
+    }
+  }
+}
+
+///|
+test "cli: a directory means every YAML file below it" {
+  let dir = scratch_dir() + "/tree"
+  ensure_dir(dir)
+  ensure_dir(dir + "/sub")
+  write_text(dir + "/a.yaml", "---\na: 1\n")
+  write_text(dir + "/sub/b.yml", "---\nb: 2\n")
+  write_text(dir + "/notes.txt", "not yaml\n")
+  assert_eq(run(["lint", dir]), 0)
+  assert_eq(run(["info", dir]), 0)
+  assert_eq(run(["fmt", "--check", dir]), 0)
+  // A warning in a nested file is found through the directory.
+  write_text(dir + "/sub/b.yml", "---\nb: yes\n")
+  assert_eq(run(["lint", dir]), 1)
+  // A directory with nothing to lint is a usage error, not a silent success.
+  ensure_dir(dir + "/empty")
+  assert_eq(run(["lint", dir + "/empty"]), 2)
+}

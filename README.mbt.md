@@ -11,10 +11,10 @@ a ninth one.
 
 ## Status
 
-- 72 unit tests and one README doctest, all passing
+- 73 unit tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
-- published on mooncakes.io as `Pratricia/yamlkit@0.1.3`
+- published on mooncakes.io as `Pratricia/yamlkit@0.1.4`
 
 ## Why another YAML project
 
@@ -109,6 +109,10 @@ moon run cmd/yamlkit --target wasm -- --help
 
 Every command takes `--help`. Errors go to stderr, results to stdout, and the
 exit code is `0` clean, `1` findings or a difference, `2` bad usage or I/O.
+
+A command that takes files also takes directories: `lint`, `fmt`, `check` and
+`info` walk each directory for `*.yaml` and `*.yml`, skipping `.git`, `_build`,
+`.mooncakes` and `node_modules`. That is what the CI snippets below use.
 
 ### Paths
 
@@ -482,8 +486,8 @@ The suite covers each rule, the block-scalar exemption, CRLF handling, path
 parsing (including quoted keys and wildcards), every mutation, merge
 semantics, diff operations (including document positions), formatting
 (including a double-format idempotency check and key ordering), comment
-reattachment, multi-document editing, schema validation, code generation and
-the renderers.
+reattachment, multi-document editing, directory expansion, schema validation,
+code generation and the renderers.
 
 A second group drives the CLI itself — `run` with real argument arrays — and
 asserts the exit codes (`0` clean, `1` findings/difference, `2` misuse) and the
@@ -543,7 +547,7 @@ features.
 
 ### Verification
 
-- `moon check --deny-warn`, `moon fmt` clean; 72 tests plus a README doctest.
+- `moon check --deny-warn`, `moon fmt` clean; 73 tests plus a README doctest.
 - `examples/` are exercised by the CI smoke test: lint, `--fix`, format
   idempotency, get/set/merge/diff/check/gen.
 - CI runs on Linux, macOS and Windows, plus a native binary job.
@@ -563,7 +567,7 @@ published APIs, with licences recorded below.
 |---|---|
 | 01 MoonBit-first | every line of implementation is MoonBit; no wrappers around another language's binary |
 | 02 public repo, steady commits | <https://github.com/Pratricia/yamlkit> |
-| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 73 tests, CI |
+| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 74 tests, CI |
 | 04 substantial addition | new published toolkit; the three existing YAML CLIs convert, demo or check one domain (table above) |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
 | 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md` and `#proposal` above |

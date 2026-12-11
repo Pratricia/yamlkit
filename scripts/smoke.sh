@@ -58,8 +58,9 @@ contains "fixed" yamlkit lint --fix "$tmp/messy.yaml"
 expect 0 yamlkit lint --min-severity error "$tmp/messy.yaml"
 contains "truthy" yamlkit lint "$tmp/messy.yaml"
 
-# a clean file stays clean
+# a clean file stays clean, and a directory is walked for YAML
 expect 0 yamlkit lint examples/deployment.yaml examples/compose.yaml
+expect 0 yamlkit lint .github
 
 # formats and their machine-readable forms
 contains '"rule"' yamlkit lint --format json examples/messy.yaml

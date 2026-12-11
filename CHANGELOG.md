@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.4 — 2026-12-11
+
+- `lint`, `fmt`, `check` and `info` accept directories: each is walked for
+  `*.yaml` / `*.yml`, skipping `.git`, `_build`, `.mooncakes` and
+  `node_modules`, in sorted order. A directory with no YAML is a usage error
+  rather than a silent pass — so `yamlkit lint config/ .github/` works the way
+  the CI examples have always claimed.
+- 73 tests, including directory expansion.
+
 ## 0.1.3 — 2026-12-11
 
 - **Multi-document files are no longer truncated.** `set`, `unset` and `get`

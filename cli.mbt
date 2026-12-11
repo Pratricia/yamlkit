@@ -4,11 +4,92 @@
 ///|
 /// The version printed by `yamlkit version`.  Kept in step with `moon.mod` by
 /// a test.
-pub let version : String = "0.1.3"
+pub let version : String = "0.1.4"
 
 ///|
 /// The name the tool answers to.
 pub let program_name : String = "yamlkit"
+
+///|
+fn ends_with(text : StringView, suffix : StringView) -> Bool {
+  let chars = chars_of(text)
+  let tail = chars_of(suffix)
+  if tail.length() > chars.length() {
+    return false
+  }
+  let offset = chars.length() - tail.length()
+  for i in 0..<tail.length() {
+    if chars[offset + i] != tail[i] {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn is_directory(path : String) -> Bool {
+  @fs.is_dir(path) catch {
+    _ => false
+  }
+}
+
+///|
+/// Directory trees that are never interesting to a YAML linter.
+fn skipped_directory(name : String) -> Bool {
+  match name {
+    ".git" | ".hg" | ".svn" | "_build" | ".mooncakes" | "node_modules" => true
+    _ => false
+  }
+}
+
+///|
+fn collect_yaml(path : String, out : Array[String]) -> Unit {
+  let entries = @fs.read_dir(path) catch { _ => return }
+  for name in entries {
+    if name == "." || name == ".." || skipped_directory(name) {
+      continue
+    }
+    let full = if ends_with(path, "/") {
+      path + name
+    } else {
+      path + "/" + name
+    }
+    if is_directory(full) {
+      collect_yaml(full, out)
+    } else if ends_with(name, ".yaml") || ends_with(name, ".yml") {
+      out.push(full)
+    }
+  }
+}
+
+///|
+/// Turn a mix of files and directories into a file list.  A directory means
+/// every `*.yaml` / `*.yml` below it, sorted, so `yamlkit lint config/` does
+/// what a CI job expects.  Anything that is not a directory is passed through
+/// untouched, so an explicitly named file of any extension still works.
+fn expand_targets(paths : Array[String]) -> Array[String] {
+  let out : Array[String] = []
+  for path in paths {
+    if is_directory(path) {
+      collect_yaml(path, out)
+    } else {
+      out.push(path)
+    }
+  }
+  for i in 1..<out.length() {
+    let item = out[i]
+    let mut j = i - 1
+    while j >= 0 {
+      if text_leq(out[j], item) {
+        break
+      }
+      out[j + 1] = out[j]
+      j = j - 1
+    }
+    out[j + 1] = item
+  }
+  out
+}
 
 ///|
 let usage_text : String = "yamlkit - a YAML toolkit for MoonBit\n\nUsage:\n  yamlkit <command> [options] <file...>\n\nCommands:\n  lint     check YAML for problems (--fix repairs the safe ones)\n  fmt      reformat YAML, keeping comments\n  get      print the value at a path\n  set      set the value at a path\n  unset    remove the value at a path\n  merge    deep-merge documents, later files winning\n  diff     show what changed between two documents\n  check    validate a document against a schema\n  gen      generate MoonBit types from a sample\n  info     print shape statistics\n  rules    list the lint rules\n  version  print the version\n\nRun `yamlkit <command> --help` for the options of one command.\n"
@@ -210,6 +291,10 @@ fn cmd_lint(args : Array[String]) -> Int32 {
   if opts.positional.length() == 0 {
     return fails("lint", "no files given")
   }
+  let files = expand_targets(opts.positional)
+  if files.length() == 0 {
+    return fails("lint", "no YAML files found")
+  }
   let config = match load_config(opts) {
     Some(config) => config
     None => return 2
@@ -231,7 +316,7 @@ fn cmd_lint(args : Array[String]) -> Int32 {
   let output = if opts.has("--format") { opts.get("--format") } else { "text" }
   let fix = opts.has("--fix")
   let all : Array[Diagnostic] = []
-  for path in opts.positional {
+  for path in files {
     match read_source(path) {
       Some(source) =>
         if fix {
@@ -292,6 +377,10 @@ fn cmd_fmt(args : Array[String]) -> Int32 {
   if opts.positional.length() == 0 {
     return fails("fmt", "no files given")
   }
+  let files = expand_targets(opts.positional)
+  if files.length() == 0 {
+    return fails("fmt", "no YAML files found")
+  }
   let style = style_from_options(
     opts.int("--indent", 2),
     opts.get("--layout"),
@@ -302,7 +391,7 @@ fn cmd_fmt(args : Array[String]) -> Int32 {
   let write = opts.has("-w") || opts.has("--write")
   let mut changed = false
   let mut failed = false
-  for path in opts.positional {
+  for path in files {
     match read_source(path) {
       Some(source) => {
         let formatted = format_source(source, style) catch {
@@ -743,6 +832,10 @@ fn cmd_check(args : Array[String]) -> Int32 {
   if opts.has("--schema") == false || opts.positional.length() == 0 {
     return fails("check", "--schema and at least one file are required")
   }
+  let files = expand_targets(opts.positional)
+  if files.length() == 0 {
+    return fails("check", "no YAML files found")
+  }
   let schema_source = match read_source(opts.get("--schema")) {
     Some(source) => source
     None => return 2
@@ -751,7 +844,7 @@ fn cmd_check(args : Array[String]) -> Int32 {
     _ => return fails("check", "cannot parse the schema")
   }
   let mut errors = 0
-  for path in opts.positional {
+  for path in files {
     let source = match read_source(path) {
       Some(source) => source
       None => return 2
@@ -829,7 +922,11 @@ fn cmd_info(args : Array[String]) -> Int32 {
   if opts.positional.length() == 0 {
     return fails("info", "no files given")
   }
-  for path in opts.positional {
+  let files = expand_targets(opts.positional)
+  if files.length() == 0 {
+    return fails("info", "no YAML files found")
+  }
+  for path in files {
     let source = match read_source(path) {
       Some(source) => source
       None => return 2
