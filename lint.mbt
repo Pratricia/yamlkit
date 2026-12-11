@@ -1,0 +1,739 @@
+// Copyright 2026 Pratricia
+// SPDX-License-Identifier: Apache-2.0
+
+///|
+/// Every rule the linter knows, with its default severity and a one-line
+/// description.
+pub let rule_catalog : Array[(String, Severity, String)] = [
+  (
+    "trailing-spaces",
+    Warning,
+    "a line ends with a space or a tab, which hides in diffs",
+  ),
+  ("tabs", Error, "indentation uses a tab instead of spaces"),
+  ("line-length", Warning, "a line is longer than the configured width"),
+  ("final-newline", Warning, "the file does not end with a newline"),
+  ("crlf", Warning, "the file uses CRLF line endings"),
+  ("document-start", Warning, "the stream does not begin with `---`"),
+  ("empty-document", Warning, "a document has no content"),
+  ("duplicate-key", Error, "a mapping repeats a key, and the last one wins"),
+  ("key-order", Off, "keys of a mapping are not in ascending order"),
+  (
+    "truthy",
+    Warning,
+    "a plain scalar such as `yes` or `off` reads as a boolean in YAML 1.1",
+  ),
+  (
+    "octal-like",
+    Warning,
+    "a plain scalar such as `0755` reads as an octal number in YAML 1.1",
+  ),
+  (
+    "sexagesimal",
+    Info,
+    "a plain scalar such as `1:30` reads as a base-60 number in YAML 1.1",
+  ),
+  ("comment-spacing", Warning, "a comment starts with `#` and no space"),
+  ("multi-document", Info, "the stream holds more than one document"),
+  ("parse-error", Error, "the document is not valid YAML"),
+]
+
+///|
+/// Which rules run, and with what severity.
+pub(all) struct LintConfig {
+  rules : Map[String, Severity]
+  mut max_line_length : Int32
+}
+
+///|
+pub fn LintConfig::new() -> LintConfig {
+  let rules : Map[String, Severity] = Map([])
+  for i in 0..<rule_catalog.length() {
+    let (name, severity, _) = rule_catalog[i]
+    rules[name] = severity
+  }
+  { rules, max_line_length: 120, }
+}
+
+///|
+pub fn LintConfig::severity(self : LintConfig, rule : String) -> Severity {
+  match self.rules.get(rule) {
+    Some(s) => s
+    None => Off
+  }
+}
+
+///|
+/// Turn one rule on or off, e.g. `cfg.set("key-order", Off)`.
+pub fn LintConfig::set(
+  self : LintConfig,
+  rule : String,
+  severity : Severity,
+) -> Unit {
+  self.rules[rule] = severity
+}
+
+///|
+/// Silence every rule less serious than `severity`.
+pub fn LintConfig::keep(self : LintConfig, severity : Severity) -> Unit {
+  for i in 0..<rule_catalog.length() {
+    let (name, _, _) = rule_catalog[i]
+    if self.severity(name).rank() > severity.rank() {
+      self.rules[name] = Off
+    }
+  }
+}
+
+///|
+priv struct Frame {
+  is_map : Bool
+  keys : Map[String, Int32]
+  mut last_key : String
+  mut has_last_key : Bool
+  mut expecting_key : Bool
+}
+
+///|
+fn Frame::new(is_map : Bool) -> Frame {
+  {
+    is_map,
+    keys: Map([]),
+    last_key: "",
+    has_last_key: false,
+    expecting_key: is_map,
+  }
+}
+
+///|
+/// Walks the event stream once and records everything a rule might want, so
+/// each rule is a cheap read instead of another parse.
+priv struct Linter {
+  file : String
+  config : LintConfig
+  diagnostics : Array[Diagnostic]
+  stack : Array[Frame]
+  block_lines : Map[Int32, Unit]
+  mut doc_count : Int32
+  mut document_has_content : Bool
+  mut document_line : Int32
+  mut max_depth : Int32
+  mut scalars : Int32
+  mut anchors : Int32
+  mut aliases : Int32
+}
+
+///|
+fn Linter::new(file : String, config : LintConfig) -> Linter {
+  {
+    file,
+    config,
+    diagnostics: [],
+    stack: [],
+    block_lines: Map([]),
+    doc_count: 0,
+    document_has_content: false,
+    document_line: 0,
+    max_depth: 0,
+    scalars: 0,
+    anchors: 0,
+    aliases: 0,
+  }
+}
+
+///|
+fn Linter::add(
+  self : Linter,
+  rule : String,
+  line : Int32,
+  column : Int32,
+  message : String,
+) -> Unit {
+  let severity = self.config.severity(rule)
+  if severity == Off {
+    return
+  }
+  self.diagnostics.push(
+    Diagnostic::new(self.file, line, column, rule, severity, message),
+  )
+}
+
+///|
+fn Linter::is_on(self : Linter, rule : String) -> Bool {
+  self.config.severity(rule) != Off
+}
+
+///|
+fn newline_count(value : StringView) -> Int32 {
+  let mut n = 0
+  for c in value {
+    if c == '\n' {
+      n = n + 1
+    }
+  }
+  n
+}
+
+///|
+fn is_truthy_word(value : StringView) -> Bool {
+  match value {
+    "y"
+    | "Y"
+    | "yes"
+    | "Yes"
+    | "YES"
+    | "n"
+    | "N"
+    | "no"
+    | "No"
+    | "NO"
+    | "on"
+    | "On"
+    | "ON"
+    | "off"
+    | "Off"
+    | "OFF" => true
+    _ => false
+  }
+}
+
+///|
+/// `0` followed by octal digits, at least two characters.
+fn is_octal_like(value : StringView) -> Bool {
+  let chars = chars_of(value)
+  if chars.length() < 2 || chars[0] != '0' {
+    return false
+  }
+  for i in 1..<chars.length() {
+    let c = chars[i]
+    if c < '0' || c > '7' {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// `digits:digits`, every group all digits.
+fn is_sexagesimal(value : StringView) -> Bool {
+  let chars = chars_of(value)
+  let mut colons = 0
+  let mut digits = 0
+  for c in chars {
+    if c == ':' {
+      colons = colons + 1
+    } else if c >= '0' && c <= '9' {
+      digits = digits + 1
+    } else {
+      return false
+    }
+  }
+  colons > 0 && digits > colons
+}
+
+///|
+fn style_is_block(style : @yamlc.TScalarStyle) -> Bool {
+  match style {
+    @yamlc.TScalarStyle::Literal | @yamlc.TScalarStyle::Folded => true
+    _ => false
+  }
+}
+
+///|
+fn style_is_plain(style : @yamlc.TScalarStyle) -> Bool {
+  match style {
+    @yamlc.TScalarStyle::Plain => true
+    _ => false
+  }
+}
+
+///|
+impl @yamlc.MarkedEventReceiver for Linter with fn on_event(self, event, marker) {
+  let line = marker.line.to_int()
+  let column = marker.col.to_int() + 1
+  let depth = self.stack.length()
+  match event {
+    @yamlc.Event::StreamStart => ()
+    @yamlc.Event::StreamEnd => ()
+    @yamlc.Event::DocumentStart => {
+      self.doc_count = self.doc_count + 1
+      self.document_has_content = false
+      self.document_line = line
+      self.stack.clear()
+      if self.doc_count == 2 && self.is_on("multi-document") {
+        self.add(
+          "multi-document", line, column, "stream holds a second document; readers that expect a single document see only the first",
+        )
+      }
+    }
+    @yamlc.Event::DocumentEnd => {
+      if !self.document_has_content {
+        self.add(
+          "empty-document",
+          self.document_line,
+          1,
+          "document has no content",
+        )
+      }
+      self.stack.clear()
+    }
+    @yamlc.Event::Alias(id~) => {
+      ignore(id)
+      self.aliases = self.aliases + 1
+      self.document_has_content = true
+      if depth > 0 && self.stack[depth - 1].is_map {
+        self.stack[depth - 1].expecting_key = !self.stack[depth - 1].expecting_key
+      }
+    }
+    @yamlc.Event::Scalar(value~, style~, id~, ..) => {
+      self.scalars = self.scalars + 1
+      if !(depth == 0 && value.length() == 0) {
+        self.document_has_content = true
+      }
+      if id >= 0 {
+        self.anchors = self.anchors + 1
+      }
+      if style_is_block(style) {
+        // Content lines of a block scalar are text, not YAML: the text rules
+        // must not look at them.
+        let extra = newline_count(value)
+        for i in 0..<=extra {
+          self.block_lines[line + i] = ()
+        }
+      }
+      let in_map = depth > 0 && self.stack[depth - 1].is_map
+      let is_key = in_map && self.stack[depth - 1].expecting_key
+      if is_key {
+        match self.stack[depth - 1].keys.get(value) {
+          Some(first_line) =>
+            self.add(
+              "duplicate-key",
+              line,
+              column,
+              "duplicate key '\{value}'; the first one is on line \{first_line}",
+            )
+          None => self.stack[depth - 1].keys[value] = line
+        }
+        if style_is_plain(style) {
+          if self.stack[depth - 1].has_last_key &&
+            self.stack[depth - 1].last_key > value {
+            self.add(
+              "key-order",
+              line,
+              column,
+              "key '\{value}' sorts before '\{self.stack[depth - 1].last_key}'; move it up or sort the mapping",
+            )
+          }
+          self.stack[depth - 1].last_key = value
+          self.stack[depth - 1].has_last_key = true
+        }
+        self.stack[depth - 1].expecting_key = false
+      } else {
+        if in_map {
+          self.stack[depth - 1].expecting_key = true
+        }
+        if style_is_plain(style) {
+          if is_truthy_word(value) {
+            self.add(
+              "truthy",
+              line,
+              column,
+              "plain '\{value}' is a boolean in YAML 1.1 and a string in 1.2; quote it to be unambiguous",
+            )
+          }
+          if is_octal_like(value) {
+            self.add(
+              "octal-like",
+              line,
+              column,
+              "plain '\{value}' is an octal number in YAML 1.1; quote it or drop the leading zero",
+            )
+          }
+          if is_sexagesimal(value) {
+            self.add(
+              "sexagesimal",
+              line,
+              column,
+              "plain '\{value}' is a base-60 number in YAML 1.1; quote it to keep it a string",
+            )
+          }
+        }
+      }
+    }
+    @yamlc.Event::SequenceStart(..) => {
+      self.document_has_content = true
+      if depth > 0 && self.stack[depth - 1].is_map {
+        self.stack[depth - 1].expecting_key = !self.stack[depth - 1].expecting_key
+      }
+      self.stack.push(Frame::new(false))
+      if self.stack.length() > self.max_depth {
+        self.max_depth = self.stack.length()
+      }
+    }
+    @yamlc.Event::SequenceEnd => if depth > 0 { ignore(self.stack.pop()) }
+    @yamlc.Event::MappingStart(..) => {
+      self.document_has_content = true
+      if depth > 0 && self.stack[depth - 1].is_map {
+        self.stack[depth - 1].expecting_key = !self.stack[depth - 1].expecting_key
+      }
+      self.stack.push(Frame::new(true))
+      if self.stack.length() > self.max_depth {
+        self.max_depth = self.stack.length()
+      }
+    }
+    @yamlc.Event::MappingEnd => if depth > 0 { ignore(self.stack.pop()) }
+  }
+}
+
+///|
+fn chars_of(s : StringView) -> Array[Char] {
+  let out : Array[Char] = []
+  for c in s {
+    out.push(c)
+  }
+  out
+}
+
+///|
+/// Split on `\n` and drop a trailing `\r`, so CRLF files are still read line by
+/// line.  The CRLF itself is reported once, by its own rule.
+fn split_lines(source : String) -> Array[String] {
+  let lines : Array[String] = []
+  let buf = StringBuilder()
+  for c in source {
+    if c == '\n' {
+      let mut line = buf.to_string()
+      let chars = chars_of(line)
+      if chars.length() > 0 && chars[chars.length() - 1] == '\r' {
+        line = line[0:chars.length() - 1].to_owned()
+      }
+      lines.push(line)
+      buf.reset()
+    } else {
+      buf.write_char(c)
+    }
+  }
+  let rest = buf.to_string()
+  if rest.length() > 0 {
+    let chars = chars_of(rest)
+    if chars.length() > 0 && chars[chars.length() - 1] == '\r' {
+      lines.push(rest[0:chars.length() - 1].to_owned())
+    } else {
+      lines.push(rest)
+    }
+  }
+  lines
+}
+
+///|
+fn has_crlf(source : StringView) -> Bool {
+  let chars = chars_of(source)
+  for i in 0..<chars.length() {
+    if chars[i] == '\r' && i + 1 < chars.length() && chars[i + 1] == '\n' {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// Rules that look at the bytes rather than the tree: whitespace, line width,
+/// comments and the document marker.
+fn lint_text(
+  file : String,
+  source : String,
+  config : LintConfig,
+  block_lines : Map[Int32, Unit],
+) -> Array[Diagnostic] {
+  let diagnostics : Array[Diagnostic] = []
+  let lines = split_lines(source)
+  let mut seen_meaningful = false
+  for i in 0..<lines.length() {
+    let line = lines[i]
+    let line_no = i + 1
+    let in_block = block_lines.contains(line_no)
+    let chars = chars_of(line)
+    if !seen_meaningful {
+      let trimmed = line.trim()
+      if trimmed.length() > 0 && !trimmed.has_prefix("#") {
+        seen_meaningful = true
+        if !trimmed.has_prefix("---") &&
+          !trimmed.has_prefix("%YAML") &&
+          config.severity("document-start") != Off {
+          diagnostics.push(
+            Diagnostic::new(
+              file,
+              line_no,
+              1,
+              "document-start",
+              config.severity("document-start"),
+              "stream does not begin with `---`",
+            ),
+          )
+        }
+      }
+    }
+    if in_block {
+      continue
+    }
+    if config.severity("tabs") != Off {
+      let mut idx = 0
+      while idx < chars.length() && (chars[idx] == ' ' || chars[idx] == '\t') {
+        if chars[idx] == '\t' {
+          diagnostics.push(
+            Diagnostic::new(
+              file,
+              line_no,
+              idx + 1,
+              "tabs",
+              config.severity("tabs"),
+              "tab used for indentation; YAML forbids tabs there",
+            ),
+          )
+          break
+        }
+        idx = idx + 1
+      }
+    }
+    if chars.length() > 0 {
+      let last = chars[chars.length() - 1]
+      if (last == ' ' || last == '\t') &&
+        config.severity("trailing-spaces") != Off {
+        diagnostics.push(
+          Diagnostic::new(
+            file,
+            line_no,
+            chars.length(),
+            "trailing-spaces",
+            config.severity("trailing-spaces"),
+            "trailing whitespace",
+          ),
+        )
+      }
+    }
+    if chars.length() > config.max_line_length &&
+      config.severity("line-length") != Off {
+      diagnostics.push(
+        Diagnostic::new(
+          file,
+          line_no,
+          config.max_line_length + 1,
+          "line-length",
+          config.severity("line-length"),
+          "line is \{chars.length()} characters, over the limit of \{config.max_line_length}",
+        ),
+      )
+    }
+    let trimmed = line.trim()
+    if trimmed.has_prefix("#") && trimmed.length() > 1 {
+      let tchars = chars_of(trimmed)
+      let second = tchars[1]
+      if second != ' ' &&
+        second != '#' &&
+        second != '!' &&
+        config.severity("comment-spacing") != Off {
+        diagnostics.push(
+          Diagnostic::new(
+            file,
+            line_no,
+            chars.length() - tchars.length() + 1,
+            "comment-spacing",
+            config.severity("comment-spacing"),
+            "comment should start with `# `",
+          ),
+        )
+      }
+    }
+  }
+  if source.length() > 0 {
+    let schars = chars_of(source)
+    if schars[schars.length() - 1] != '\n' &&
+      config.severity("final-newline") != Off {
+      diagnostics.push(
+        Diagnostic::new(
+          file,
+          lines.length(),
+          1,
+          "final-newline",
+          config.severity("final-newline"),
+          "file does not end with a newline",
+        ),
+      )
+    }
+  }
+  diagnostics
+}
+
+///|
+/// Drop the `\r` of every `\r\n`.  The parser counts a `\r\n` as two line
+/// breaks, which shifts block-scalar line numbers, so every pass works on the
+/// normalised text.  The CRLF itself is still reported once, against the file.
+fn to_lf(source : String) -> String {
+  let chars = chars_of(source)
+  let buf = StringBuilder()
+  for i in 0..<chars.length() {
+    let c = chars[i]
+    if c == '\r' && i + 1 < chars.length() && chars[i + 1] == '\n' {
+      continue
+    }
+    buf.write_char(c)
+  }
+  buf.to_string()
+}
+
+///|
+/// Everything the linter learned about one source, beyond diagnostics.
+pub(all) struct LintSummary {
+  documents : Int32
+  scalars : Int32
+  anchors : Int32
+  aliases : Int32
+  max_depth : Int32
+  lines : Int32
+}
+
+///|
+/// Lint a source string.  The returned diagnostics are sorted.
+pub fn lint_source(
+  config : LintConfig,
+  file : String,
+  source : String,
+) -> (Array[Diagnostic], LintSummary) {
+  let normalised = to_lf(source)
+  let linter = Linter::new(file, config)
+  let parser = @yamlc.Parser::Parser(normalised)
+  parser.load(linter, true) catch {
+    @yamlc.YamlError(mark~, info~) =>
+      linter.add(
+        "parse-error",
+        mark.line.to_int(),
+        mark.col.to_int() + 1,
+        "cannot parse YAML: \{info}",
+      )
+  }
+  let text = lint_text(file, normalised, config, linter.block_lines)
+  for d in text {
+    linter.diagnostics.push(d)
+  }
+  if has_crlf(source) && config.severity("crlf") != Off {
+    linter.diagnostics.push(
+      Diagnostic::new(
+        file,
+        1,
+        1,
+        "crlf",
+        config.severity("crlf"),
+        "file uses CRLF line endings; convert to LF",
+      ),
+    )
+  }
+  sort_diagnostics(linter.diagnostics)
+  let summary : LintSummary = {
+    documents: linter.doc_count,
+    scalars: linter.scalars,
+    anchors: linter.anchors,
+    aliases: linter.aliases,
+    max_depth: linter.max_depth,
+    lines: split_lines(source).length(),
+  }
+  (linter.diagnostics, summary)
+}
+
+///|
+/// Rules whose problem can be removed without guessing what the author meant.
+fn can_auto_fix(rule : String) -> Bool {
+  match rule {
+    "trailing-spaces"
+    | "final-newline"
+    | "crlf"
+    | "document-start"
+    | "comment-spacing" => true
+    _ => false
+  }
+}
+
+///|
+fn trim_end(text : String) -> String {
+  let chars = chars_of(text)
+  let mut end = chars.length()
+  while end > 0 && (chars[end - 1] == ' ' || chars[end - 1] == '\t') {
+    end = end - 1
+  }
+  if end == chars.length() {
+    text
+  } else {
+    text[0:end].to_owned()
+  }
+}
+
+///|
+fn ends_with_lf(text : String) -> Bool {
+  let chars = chars_of(text)
+  chars.length() > 0 && chars[chars.length() - 1] == '\n'
+}
+
+///|
+/// Rewrite a source with the fixes `yamlkit lint --fix` is allowed to make:
+/// LF line endings, no trailing whitespace, exactly one final newline, `# `
+/// before a comment's text, and a `---` marker when the stream starts with
+/// content.  Anything that would change meaning is left for a human.
+///
+/// Returns the new text and the diagnostics that are still there afterwards.
+pub fn fix_source(
+  config : LintConfig,
+  file : String,
+  source : String,
+) -> (String, Array[Diagnostic]) {
+  let (diagnostics, _) = lint_source(config, file, source)
+  let mut needs_final_newline = false
+  let mut needs_marker = false
+  let trim_lines : Map[Int32, Unit] = Map([])
+  let comment_columns : Map[Int32, Int32] = Map([])
+  for d in diagnostics {
+    if !can_auto_fix(d.rule) {
+      continue
+    }
+    match d.rule {
+      "trailing-spaces" => trim_lines[d.line] = ()
+      "comment-spacing" => comment_columns[d.line] = d.column
+      "final-newline" => needs_final_newline = true
+      "document-start" => needs_marker = true
+      // CRLF is fixed by the rebuild below, which always writes LF.
+      _ => ()
+    }
+  }
+  let lines = split_lines(source)
+  let buf = StringBuilder()
+  if needs_marker {
+    buf.write_string("---\n")
+  }
+  for i in 0..<lines.length() {
+    let line_no = i + 1
+    let mut text = lines[i]
+    if trim_lines.contains(line_no) {
+      text = trim_end(text)
+    }
+    match comment_columns.get(line_no) {
+      Some(column) => {
+        let chars = chars_of(text)
+        // The column is 1-based and points at `#`; insert one space after it.
+        if column >= 1 && column <= chars.length() {
+          text = text[0:column].to_owned() + " " + text[column:].to_owned()
+        }
+      }
+      None => ()
+    }
+    buf.write_string(text)
+    if i + 1 < lines.length() {
+      buf.write_string("\n")
+    }
+  }
+  let mut fixed = buf.to_string()
+  if lines.length() > 0 && (ends_with_lf(source) || needs_final_newline) {
+    fixed = fixed + "\n"
+  }
+  if fixed == source {
+    return (source, diagnostics)
+  }
+  let (remaining, _) = lint_source(config, file, fixed)
+  (fixed, remaining)
+}
