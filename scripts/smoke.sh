@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# End-to-end check of every command.  CI runs it on the native build; locally
+# it works the same way through `moon run`.
+#
+#   YAMLKIT="/path/to/yamlkit" ./scripts/smoke.sh
+#   ./scripts/smoke.sh            # uses `moon run cmd/main --target wasm --`
+set -uo pipefail
+
+if [ -n "${YAMLKIT:-}" ]; then
+  yamlkit() { "$YAMLKIT" "$@"; }
+else
+  yamlkit() {
+    moon run cmd/main --target "${YAMLKIT_TARGET:-wasm}" -- "$@"
+  }
+fi
+
+failures=0
+
+fail() {
+  echo "FAIL: $*" >&2
+  failures=$((failures + 1))
+}
+
+expect() {
+  local expected="$1"
+  shift
+  local actual
+  actual="$("$@" 2>&1)"
+  local code=$?
+  if [ "$code" -ne "$expected" ]; then
+    fail "$* exited $code, wanted $expected"
+    echo "$actual" >&2
+  fi
+}
+
+contains() {
+  local needle="$1"
+  shift
+  local out
+  out="$("$@" 2>&1)"
+  case "$out" in
+    *"$needle"*) ;;
+    *) fail "$* did not print '$needle'" ; echo "$out" >&2 ;;
+  esac
+}
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+# lint: the messy example has findings, so it exits 1.
+expect 1 yamlkit lint examples/messy.yaml
+contains "truthy" yamlkit lint examples/messy.yaml
+contains "octal-like" yamlkit lint examples/messy.yaml
+
+# lint --fix removes what is safe and leaves the rest.
+cp examples/messy.yaml "$tmp/messy.yaml"
+contains "fixed" yamlkit lint --fix "$tmp/messy.yaml"
+expect 0 yamlkit lint --min-severity error "$tmp/messy.yaml"
+contains "truthy" yamlkit lint "$tmp/messy.yaml"
+
+# a clean file stays clean
+expect 0 yamlkit lint examples/deployment.yaml examples/compose.yaml
+
+# formats and their machine-readable forms
+contains '"rule"' yamlkit lint --format json examples/messy.yaml
+contains '"ruleId"' yamlkit lint --format sarif examples/messy.yaml
+
+# fmt: check, sort, write, idempotency
+expect 0 yamlkit fmt --check examples/deployment.yaml
+yamlkit fmt --sort examples/unsorted.yaml > "$tmp/sorted.yaml" 2>/dev/null
+contains "a:" cat "$tmp/sorted.yaml"
+expect 0 yamlkit fmt --check --sort "$tmp/sorted.yaml"
+
+# get
+contains "8080" yamlkit get server.port examples/base.yaml
+contains '"port": 8080' yamlkit get server examples/base.yaml --json
+contains "localhost" yamlkit get server.host examples/base.yaml --raw
+contains "test" yamlkit get 'jobs.test.steps[*].name' examples/ci.yaml --all
+
+# set / unset
+contains "9090" yamlkit set server.port 9090 examples/base.yaml
+contains "enabled: true" yamlkit set server.tls.enabled true examples/base.yaml
+out="$(yamlkit unset logging.format examples/overlay.yaml 2>&1)"
+case "$out" in
+  *"format: json"*) fail "unset left logging.format behind" ;;
+esac
+
+# merge / diff
+contains "host: localhost" yamlkit merge examples/base.yaml examples/overlay.yaml
+contains "format: json" yamlkit merge examples/base.yaml examples/overlay.yaml
+expect 1 yamlkit diff examples/base.yaml examples/overlay.yaml
+contains '"op":"replace"' yamlkit diff --json examples/base.yaml examples/overlay.yaml
+expect 0 yamlkit diff examples/base.yaml examples/base.yaml
+
+# check
+expect 0 yamlkit check --schema examples/server.schema.yaml examples/settings.yaml
+expect 1 yamlkit check --schema examples/server.schema.yaml examples/settings.bad.yaml
+contains "unknown property 'extra'" \
+  yamlkit check --schema examples/server.schema.yaml examples/settings.bad.yaml
+
+# gen / info / rules / version
+contains "pub(all) struct Deploy" yamlkit gen --name Deploy examples/deployment.yaml
+contains "documents=1" yamlkit info examples/deployment.yaml
+contains "duplicate-key" yamlkit rules
+contains "$(grep '^version' moon.mod | cut -d'"' -f2)" yamlkit version
+
+if [ "$failures" -ne 0 ]; then
+  echo "$failures smoke check(s) failed" >&2
+  exit 1
+fi
+echo "smoke: all checks passed"
