@@ -412,7 +412,8 @@ fn cmd_get(args : Array[String]) -> Int32 {
   if opts.has("--all") {
     let hits = select_path(root, segments)
     if hits.length() == 0 {
-      return fails("get", "no value at \{path}")
+      eprintln("\{program_name} get: no value at \{path}")
+      return 1
     }
     for hit in hits {
       print_out(value_output(hit, format, indent))
@@ -424,7 +425,10 @@ fn cmd_get(args : Array[String]) -> Int32 {
         print_out(value_output(value, format, indent))
         0
       }
-      None => fails("get", "no single value at \{path}")
+      None => {
+        eprintln("\{program_name} get: no value at \{path}")
+        1
+      }
     }
   }
 }

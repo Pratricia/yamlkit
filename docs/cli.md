@@ -1,4 +1,4 @@
-# Command reference
+﻿# Command reference
 
 ```text
 yamlkit <command> [options] [file...]
@@ -102,7 +102,9 @@ yamlkit unset <path> <file> [-i|--in-place]
 ```
 
 Removes a mapping entry or a sequence item. A path that does not exist is not
-an error; the document is returned unchanged.
+an error; the document is returned unchanged. A mapping that becomes empty
+stays behind as `{}`: "empty" and "absent" mean different things to the next
+reader, so the choice is left to you.
 
 ## merge
 

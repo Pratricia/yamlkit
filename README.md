@@ -11,7 +11,7 @@ one.
 
 ## Status
 
-- 38 unit tests and one README doctest, all passing
+- 52 unit tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
 - published on mooncakes.io as `Pratricia/yamlkit@0.1.0`
@@ -77,7 +77,7 @@ moon run cmd/main --target wasm -- --help
 | `fmt` | normalise layout, quoting and key order, **keeping comments** |
 | `get` | read the value at a path, as YAML, JSON or raw text |
 | `set` | write the value at a path, creating what is missing |
-| `unset` | remove the value at a path |
+| `unset` | remove the value at a path (an emptied mapping stays `{}`) |
 | `merge` | deep-merge documents; later files win |
 | `diff` | structural changes between two documents, text or JSON |
 | `check` | validate a document against a JSON Schema subset |
@@ -177,7 +177,12 @@ enabled: false
 ```
 
 `set` creates intermediate mappings, so `set a.b.c 1` works on a document
-that only has `a`. `get --all` with a `*` wildcard prints every match.
+that only has `a`. `get --all` with a `*` wildcard prints every match, and a
+path that matches nothing exits `1` rather than pretending it read a value.
+
+`unset` removes the leaf. A mapping left empty stays as `{}`: "empty" and
+"absent" are different documents to whatever reads the file next, so the tool
+does not decide that for you.
 
 ### Merge
 
@@ -374,10 +379,13 @@ yamlkit/
   node_ops.mbt       get/set/unset/merge/diff/stats
   schema.mbt         JSON Schema subset
   gen.mbt            MoonBit type generation
+  yamlkit_test.mbt   library tests
+  cli_wbtest.mbt     CLI tests: exit codes and files written
   cmd/main/          the executable
   examples/          inputs used by the docs and the CI smoke test
   docs/rules.md      one section per lint rule
   docs/cli.md        every flag
+  scripts/           README sync and end-to-end smoke test
 ```
 
 ## Testing
@@ -392,6 +400,12 @@ The suite covers each rule, the block-scalar exemption, CRLF handling, path
 parsing (including quoted keys and wildcards), every mutation, merge
 semantics, diff operations, formatting (including a double-format idempotency
 check), schema validation, code generation and the renderers.
+
+A second group drives the CLI itself — `run` with real argument arrays — and
+asserts the exit codes (`0` clean, `1` findings/difference, `2` misuse) and the
+files it writes, including `lint --fix`, `fmt -w`, `set -i` and `unset -i`.
+`scripts/smoke.sh` does the same against a real binary, so the shell path is
+tested too.
 
 ## #proposal
 
@@ -433,7 +447,7 @@ features.
 
 ### Verification
 
-- `moon check --deny-warn`, `moon fmt` clean; 38 tests plus a README doctest.
+- `moon check --deny-warn`, `moon fmt` clean; 52 tests plus a README doctest.
 - `examples/` are exercised by the CI smoke test: lint, `--fix`, format
   idempotency, get/set/merge/diff/check/gen.
 - CI runs on Linux, macOS and Windows.
@@ -453,7 +467,7 @@ published APIs, with licences recorded below.
 |---|---|
 | 01 MoonBit-first | every line of implementation is MoonBit; no wrappers around another language's binary |
 | 02 public repo, steady commits | <https://github.com/Pratricia/yamlkit> |
-| 03 runnable | `moon run cmd/main --target wasm -- --help`, `examples/`, 38 tests, CI |
+| 03 runnable | `moon run cmd/main --target wasm -- --help`, `examples/`, 53 tests, CI |
 | 04 substantial addition | new project; no prior YAML tooling exists in the ecosystem |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
 | 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md` and `#proposal` above |

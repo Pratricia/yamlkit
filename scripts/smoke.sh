@@ -76,6 +76,8 @@ contains "8080" yamlkit get server.port examples/base.yaml
 contains '"port": 8080' yamlkit get server examples/base.yaml --json
 contains "localhost" yamlkit get server.host examples/base.yaml --raw
 contains "test" yamlkit get 'jobs.test.steps[*].name' examples/ci.yaml --all
+expect 1 yamlkit get server.nope examples/base.yaml
+expect 2 yamlkit get 'a[b' examples/base.yaml
 
 # set / unset
 contains "9090" yamlkit set server.port 9090 examples/base.yaml
