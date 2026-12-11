@@ -14,7 +14,7 @@ one.
 - 52 unit tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
-- published on mooncakes.io as `Pratricia/yamlkit@0.1.0`
+- published on mooncakes.io as `Pratricia/yamlkit@0.1.1`
 
 ## Why another YAML project
 
