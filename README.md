@@ -385,6 +385,7 @@ yamlkit/
   examples/          inputs used by the docs and the CI smoke test
   docs/rules.md      one section per lint rule
   docs/cli.md        every flag
+  docs/design.md     layers, data flow, contracts, limits
   scripts/           README sync and end-to-end smoke test
 ```
 
@@ -470,7 +471,7 @@ published APIs, with licences recorded below.
 | 03 runnable | `moon run cmd/main --target wasm -- --help`, `examples/`, 53 tests, CI |
 | 04 substantial addition | new project; no prior YAML tooling exists in the ecosystem |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
-| 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md` and `#proposal` above |
+| 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md` and `#proposal` above |
 
 ## License
 

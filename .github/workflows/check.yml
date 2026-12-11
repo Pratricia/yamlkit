@@ -1,3 +1,4 @@
+---
 name: check
 
 on:
@@ -75,3 +76,10 @@ jobs:
           set -e
           echo "lint exit=$code"
           test "$code" -eq 1
+
+      - name: yamlkit lints its own YAML
+        run: |
+          BIN="_build/native/release/build/cmd/main/main.exe"
+          "$BIN" lint .github/workflows/check.yml \
+            examples/compose.yaml examples/ci.yaml \
+            examples/deployment.yaml examples/settings.yaml

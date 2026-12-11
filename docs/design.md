@@ -1,0 +1,190 @@
+# Design
+
+This document explains how `yamlkit` is put together, why it depends on two
+parsers instead of writing one, and which contracts the code is held to. The
+user-facing description is in the [README](../README.mbt.md); this is the
+reasoning behind it.
+
+## Layers
+
+```text
+             +-------------------------------+
+  YAML text  |  moonbit-community/yaml       |  marked event stream
+             |  (line + column per token)    |
+             +---------------+---------------+
+                             |  lint rules, text rules
+                             v
+             +-------------------------------+
+             |  yamlkit core                 |  Diagnostic, LintSummary
+             |                               |  fix_source
+             +-------------------------------+
+
+             +-------------------------------+
+  YAML text  |  moonbitstack/moonyaml        |  Node tree with comments,
+             |  (kind, style, before/after)  |
+             +---------------+---------------+
+                             |  format, query, edit, merge, diff, gen
+                             v
+             +-------------------------------+
+             |  yamlkit core                 |  Node -> Node, Node -> text
+             +---------------+---------------+
+                             |
+                             v
+             +-------------------------------+
+             |  cli.mbt                      |  argv -> exit code
+             +-------------------------------+
+```
+
+Two independent paths on purpose. A lint pass never builds a `Node`; a rewrite
+never touches the event stream. Each path uses the library that is actually
+good at that job.
+
+### Why not one parser
+
+`moonyaml` keeps what a formatter needs (comments, quoting style, anchors,
+tags) but does not report positions. `moonbit-community/yaml` reports
+positions but throws away style and comments on the way to JSON. Making either
+one do both would mean forking it, and a fork would be a ninth YAML parser —
+the exact duplication this project exists to avoid.
+
+The split also keeps the dependency footprint honest: `lint` users get the
+event-stream parser, everything else gets the tree, and both are already
+published and tested by their authors.
+
+### Why not a language server
+
+An LSP needs a long-lived process, incremental document sync and a protocol
+implementation. `mizchi/lsp` is not mature enough to carry that, and a broken
+LSP is worse than no LSP: editors trust it. `lint --format json` and
+`--format sarif` give editors the same information through formats that are
+already standard. This is a scope cut, and it is stated in the README rather
+than hidden.
+
+## Modules
+
+| File | Responsibility | Depends on |
+|---|---|---|
+| `diagnostic.mbt` | `Severity`, `Diagnostic`, sorting, text/JSON/SARIF | core |
+| `lint.mbt` | rule catalog, event-stream walker, text rules, `fix_source` | `community/yaml` |
+| `path.mbt` | path grammar: keys, indexes, quoted keys, `*`, `$` | core |
+| `node_ops.mbt` | `select/get/set/unset`, `merge`, `diff`, stats, JSON projection | `moonyaml` |
+| `format.mbt` | normalising rewrite of a tree, stream assembly | `moonyaml` |
+| `schema.mbt` | JSON Schema subset over `@json.Json` | core `json` |
+| `gen.mbt` | MoonBit struct inference from a sample tree | `moonyaml` |
+| `cli.mbt` | argument parsing, subcommands, configuration, exit codes | all of the above |
+| `cmd/main/main.mbt` | `@env.args()` → `run` → `@env.exit` | `cli.mbt` |
+
+The executable holds no logic. Every command is a function of
+`(argv, files) -> stdout, stderr, exit code` that a test can call directly;
+`cmd/main/main.mbt` is twelve lines.
+
+## Data flow
+
+### Lint
+
+1. `to_lf` normalises CRLF. The event stream counts `\r\n` as two line breaks,
+   which would shift block-scalar line numbers by one.
+2. `@yamlc.Parser::Parser` walks the document and calls `Linter::on_event`
+   with a marker for every token. The walker keeps a stack of frames (is this
+   a mapping? which keys were seen? is the next scalar a key?) and records
+   what rules need.
+3. `lint_text` reads the raw lines for whitespace, width, comments, line
+   endings and the document marker. Lines inside block scalars are skipped:
+   they are data, not YAML, and a shell script may legitimately end a line
+   with spaces.
+4. Diagnostics are sorted by file, line, column. `crlf` is reported against
+   the original file, not the normalised copy.
+
+A parse failure is one `parse-error` diagnostic carrying the parser's message
+and position; the text pass still runs, so a file with one typo gets one
+error rather than silence.
+
+### Rewrite
+
+1. `@yaml.parse_all` builds trees; `format_node` rewrites containers to the
+   requested layout, sorts pairs when asked, and adjusts quoting style. Keys
+   are left alone — sorting is the reason to touch a key, not quoting.
+2. The tree is emitted by `moonyaml`, which writes back comments, anchors and
+   tags it stored on the nodes.
+3. `format_source` re-attaches full-line comments that sit after the last
+   node, because they have nothing to attach to in the tree.
+
+Mutation commands (`set`, `unset`, `merge`) build a new tree from the old one
+and re-emit. They never patch text, so the result is always valid YAML.
+
+## Contracts
+
+These are enforced by tests, not by convention.
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | clean; or the expected result was produced |
+| `1` | findings, difference, or a path with no value |
+| `2` | misuse, unreadable file, unwritable file |
+
+`2` exists so a typo in a CI job does not look like a lint failure.
+
+### Idempotency
+
+`fmt` applied twice produces identical bytes. A unit test formats a document
+with quotes and sorting, then formats the output again, and CI runs `--check`
+against the examples. A formatter that oscillates breaks every pre-commit hook
+that uses it.
+
+### `--fix` is conservative
+
+`fix_source` applies only repairs with exactly one sensible result:
+
+| Rule | Repair |
+|---|---|
+| `trailing-spaces` | delete trailing whitespace, outside block scalars |
+| `final-newline` | add one `\n` |
+| `crlf` | rewrite with LF |
+| `document-start` | insert `---` before the first content |
+| `comment-spacing` | insert one space after `#` |
+
+`truthy`, `octal-like` and `sexagesimal` are reported, never rewritten:
+quoting `no` may change what a downstream tool reads, and the author is the
+only one who knows the intent.
+
+### Comments and style survive
+
+`fmt` and the mutation commands keep comments because they rewrite the tree
+that carries them, not the bytes. A test formats a document with a leading and
+a trailing comment and asserts both are present.
+
+### Paths
+
+`a.b[0]."x.y"` is a key `a`, key `b`, index `0`, key `x.y`. `*` matches every
+child of a container, `$` is the document. A path without a wildcard resolves
+to exactly one value or nothing; `get` exits `1` for nothing.
+
+### Diagnostics
+
+`file:line:column: [severity] rule: message` is the text form; the JSON and
+SARIF forms carry the same fields. Line and column are 1-based, matching what
+editors show.
+
+## Tests
+
+| Group | What it pins down |
+|---|---|
+| `yamlkit_test.mbt` | every rule, block-scalar exemption, CRLF, paths, all mutations, merge, diff, formatting + idempotency, schema, codegen, renderers |
+| `cli_wbtest.mbt` | `run` with real argument arrays: exit codes and the files it writes |
+| `README.mbt.md` | the example in the README actually compiles and passes |
+| `scripts/smoke.sh` | the same commands against a real binary, in a shell |
+
+The CLI group exists because "the library works" and "the tool works" are
+different claims. The current numbers are in the README.
+
+## Deliberate limits
+
+- Schema support is a subset. Full JSON Schema is a project of its own.
+- `gen` emits one struct per mapping shape; it does not unify shapes seen in
+  different branches of a sequence.
+- Lint cannot type-check (`port: "not a number"`); that is `check --schema`.
+- `fmt` does not add `---`; `lint --fix` does.
+- Empty mappings are not pruned by `unset`, because `{}` and absent are
+  different documents downstream.
