@@ -1,0 +1,6 @@
+import {
+  "Pratricia/yamlkit" @lib,
+  "moonbitlang/core/env",
+}
+
+pkgtype(kind: "executable")
