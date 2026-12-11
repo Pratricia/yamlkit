@@ -1,4 +1,4 @@
-﻿# Command reference
+# Command reference
 
 ```text
 yamlkit <command> [options] [file...]
@@ -69,7 +69,7 @@ is idempotent and keeps comments.
 
 ```text
 yamlkit get <path> <file> [--json|--yaml|--raw] [--format F]
-            [--all] [--indent N]
+            [--all] [--document N] [--indent N]
 ```
 
 | Flag | Meaning |
@@ -79,6 +79,7 @@ yamlkit get <path> <file> [--json|--yaml|--raw] [--format F]
 | `--raw` | print a string scalar without quotes |
 | `--format F` | same as the three flags above |
 | `--all` | print every match of a wildcard path |
+| `--document N` | read document N of a stream (0-based, default 0) |
 | `--indent N` | JSON indentation (default 2) |
 
 Exit `1` when the path matches nothing. A path without a wildcard must match
@@ -87,7 +88,7 @@ exactly one value.
 ## set
 
 ```text
-yamlkit set <path> <value> <file> [-i|--in-place]
+yamlkit set <path> <value> <file> [-i|--in-place] [--document N]
 ```
 
 Writes the new document to stdout, or back to the file with `-i`. Missing
@@ -95,10 +96,13 @@ intermediate mappings are created, so `set a.b.c 1` works on a document with
 only `a`. The value is read as YAML: `42` becomes a number, `true` a boolean,
 `text` a string.
 
+On a stream, only document N changes; every other document is written back
+untouched. An index past the end is a usage error (`2`).
+
 ## unset
 
 ```text
-yamlkit unset <path> <file> [-i|--in-place]
+yamlkit unset <path> <file> [-i|--in-place] [--document N]
 ```
 
 Removes a mapping entry or a sequence item. A path that does not exist is not
@@ -114,6 +118,9 @@ yamlkit merge [--append-arrays] [-i|--in-place] <base> <overlay...>
 
 Mappings merge recursively and later files win. Sequences are replaced unless
 `--append-arrays` is given. With `-i`, the result goes back into `<base>`.
+
+Merge is defined for single-document files. A file that holds a stream is
+refused with exit `2` instead of silently merging only its first document.
 
 ## diff
 
@@ -133,6 +140,9 @@ Default output is one line per change:
 `{"op":"replace","path":...,"before":...,"after":...}`. Exit `1` when the
 documents differ, `0` when they are structurally equal.
 
+When either side is a stream, documents are compared by position and paths are
+prefixed with the index: `~ [1].kind: "Service" -> "Deployment"`.
+
 ## check
 
 ```text
@@ -144,10 +154,13 @@ Validates documents against a JSON Schema subset: `type`, `enum`, `required`,
 `minLength`, `maxLength`, `minItems`, `maxItems`, `nullable`. Findings are
 printed as `file: $path: message`; exit `1` if any.
 
+Every document in a stream is validated. With more than one, the line reads
+`file: document[i]: $path: message`.
+
 ## gen
 
 ```text
-yamlkit gen [--name Root] <sample.yaml>
+yamlkit gen [--name Root] [--document N] <sample.yaml>
 ```
 
 Emits MoonBit structs for every mapping shape in the sample, with

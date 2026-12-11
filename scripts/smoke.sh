@@ -100,6 +100,22 @@ expect 1 yamlkit check --schema examples/server.schema.yaml examples/settings.ba
 contains "unknown property 'extra'" \
   yamlkit check --schema examples/server.schema.yaml examples/settings.bad.yaml
 
+# multi-document files: editing one must not drop the others
+printf -- '---\nkind: Service\n---\nkind: Deployment\n' > "$tmp/stream.yaml"
+expect 0 yamlkit set kind Ingress "$tmp/stream.yaml" -i
+contains "kind: Deployment" cat "$tmp/stream.yaml"
+expect 0 yamlkit get kind "$tmp/stream.yaml" --document 1
+expect 2 yamlkit get kind "$tmp/stream.yaml" --document 9
+expect 2 yamlkit merge "$tmp/stream.yaml" examples/overlay.yaml
+expect 1 yamlkit diff "$tmp/stream.yaml" examples/base.yaml
+
+# comments survive a rewrite, and sorting follows the dictionary
+printf -- 'z: 1\n# about a\na: 2\n' > "$tmp/comments.yaml"
+contains "# about a" yamlkit fmt --sort "$tmp/comments.yaml"
+yamlkit fmt --sort "$tmp/comments.yaml" > "$tmp/comments-sorted.yaml" 2>/dev/null
+# `a` sorts before `z`, so the comment must come first
+head -n 1 "$tmp/comments-sorted.yaml" | grep -q "# about a" || fail "comment did not move with its key"
+
 # gen / info / rules / version
 contains "pub(all) struct Deploy" yamlkit gen --name Deploy examples/deployment.yaml
 contains "documents=1" yamlkit info examples/deployment.yaml

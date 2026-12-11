@@ -67,8 +67,11 @@ than hidden.
 | `diagnostic.mbt` | `Severity`, `Diagnostic`, sorting, text/JSON/SARIF | core |
 | `lint.mbt` | rule catalog, event-stream walker, text rules, `fix_source` | `community/yaml` |
 | `path.mbt` | path grammar: keys, indexes, quoted keys, `*`, `$` | core |
-| `node_ops.mbt` | `select/get/set/unset`, `merge`, `diff`, stats, JSON projection | `moonyaml` |
+| `node_ops.mbt` | `select/get/set/unset`, `merge`, `diff`, stats, JSON projection, alias resolution | `moonyaml` |
 | `format.mbt` | normalising rewrite of a tree, stream assembly | `moonyaml` |
+| `comment.mbt` | reattaches standalone comments to the nodes they describe | `moonyaml`, `community/yaml` |
+| `order.mbt` | lexicographic string order | core |
+| `stream.mbt` | parse/emit/replace documents in a multi-document stream | `moonyaml` |
 | `schema.mbt` | JSON Schema subset over `@json.Json` | core `json` |
 | `gen.mbt` | MoonBit struct inference from a sample tree | `moonyaml` |
 | `cli.mbt` | argument parsing, subcommands, configuration, exit codes | all of the above |
@@ -151,9 +154,31 @@ only one who knows the intent.
 
 ### Comments and style survive
 
-`fmt` and the mutation commands keep comments because they rewrite the tree
-that carries them, not the bytes. A test formats a document with a leading and
-a trailing comment and asserts both are present.
+`moonyaml` keeps the block that opens a document, a comment after an earlier
+key, and line-end comments; it drops a comment that sits directly above the
+first key of a nested block and comments between sequence items. `comment.mbt`
+walks the source with an indentation stack, computes the key or index path the
+next content line will have, and attaches the comment to that node's `before`
+list. Formatting and editing then carry it along; because it is attached to the
+key, `--sort` moves the comment with the key instead of leaving it behind.
+
+A `#` inside a block scalar is data. `block_scalar_lines` collects those line
+numbers from the marked event stream and the pass skips them.
+
+### Documents are preserved
+
+Commands that edit parse every document, replace the selected one with
+`replace_document`, and emit the stream with `---` separators. The default is
+document 0; `--document N` selects another; an index past the end is a usage
+error. `merge` is the exception: it refuses a stream rather than merging the
+first document and dropping the rest.
+
+### Ordering
+
+MoonBit's `String::compare` is not lexicographic: `"b" > "aa"`. `order.mbt`
+compares characters and a shorter prefix first, and `fmt --sort`, `key-order`
+and diagnostic sorting use it. Before that fix, sorting the keys of a
+Kubernetes manifest produced `kind, spec, metadata, apiVersion`.
 
 ### Paths
 
@@ -171,8 +196,8 @@ editors show.
 
 | Group | What it pins down |
 |---|---|
-| `yamlkit_test.mbt` | every rule, block-scalar exemption, CRLF, paths, all mutations, merge, diff, formatting + idempotency, schema, codegen, renderers |
-| `cli_wbtest.mbt` | `run` with real argument arrays: exit codes and the files it writes |
+| `yamlkit_test.mbt` | every rule, block-scalar exemption, CRLF, paths, all mutations, merge, diff, formatting + idempotency + ordering, comments, multi-document editing, aliases, schema, codegen, renderers |
+| `cli_wbtest.mbt` | `run` with real argument arrays: exit codes and the files it writes, including `--document` and multi-document safety |
 | `README.mbt.md` | the example in the README actually compiles and passes |
 | `scripts/smoke.sh` | the same commands against a real binary, in a shell |
 
@@ -185,6 +210,8 @@ different claims. The current numbers are in the README.
 - `gen` emits one struct per mapping shape; it does not unify shapes seen in
   different branches of a sequence.
 - Lint cannot type-check (`port: "not a number"`); that is `check --schema`.
-- `fmt` does not add `---`; `lint --fix` does.
+- `fmt` does not add `---` to a single-document file; `lint --fix` does.
 - Empty mappings are not pruned by `unset`, because `{}` and absent are
   different documents downstream.
+- A standalone comment inside a multi-line flow collection is not reattached.
+- A comment after the last node of a document survives `fmt` but not an edit.

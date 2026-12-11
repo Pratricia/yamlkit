@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.1.3 — 2026-12-11
+
+- **Multi-document files are no longer truncated.** `set`, `unset` and `get`
+  used to act on the first document only and write back just that one; they
+  now parse the whole stream, change one document and write the rest back
+  untouched. `--document N` selects a document (0-based); an out-of-range
+  index is a usage error.
+- `diff` compares streams by position (`[1].kind`); `check` validates every
+  document and names it; `merge` refuses a stream with a clear message.
+- **Comments survive rewrites.** `moonyaml` drops a comment that sits above the
+  first key of a nested block; `comment.mbt` reattaches standalone comments to
+  the node they belong to, so `fmt` and the editing commands keep them, and
+  `--sort` moves a comment with its key. A `#` inside a block scalar is left
+  alone. Known gaps: comments inside multi-line flow collections, and a comment
+  after the last node when editing.
+- **Key sorting is lexicographic.** MoonBit's `String::compare` orders by
+  length first, so `fmt --sort` produced `kind, spec, metadata, apiVersion`.
+  `order.mbt` compares characters; `fmt --sort`, the `key-order` rule and
+  diagnostic sorting all use it.
+- `set` keeps the anchor and the comments of a value it replaces, so an alias
+  that pointed at it does not dangle.
+- `get --json`, `diff` and `gen` resolve aliases instead of reporting `null`.
+- 72 tests (up from 53), including multi-document editing, comment placement,
+  ordering and alias resolution.
+
 ## 0.1.2 — 2026-12-11
 
 - The executable package moved from `cmd/main` to `cmd/yamlkit`, so

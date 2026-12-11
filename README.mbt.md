@@ -5,16 +5,16 @@
 A YAML toolkit for MoonBit: lint, format, query, edit, merge, diff, schema
 check and code generation, behind one small CLI and one small library.
 
-MoonBit already has eight YAML parsers. It has no YAML **tooling**. `yamlkit`
-is the tooling: it stands on the two best parsers instead of writing a ninth
-one.
+MoonBit already has eight YAML parsers. It has almost no YAML **tooling**.
+`yamlkit` is the tooling: it stands on the two best parsers instead of writing
+a ninth one.
 
 ## Status
 
-- 52 unit tests and one README doctest, all passing
+- 72 unit tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
-- published on mooncakes.io as `Pratricia/yamlkit@0.1.2`
+- published on mooncakes.io as `Pratricia/yamlkit@0.1.3`
 
 ## Why another YAML project
 
@@ -27,26 +27,38 @@ Every other configuration language in MoonBit already has its layer of tools:
 | XML | `moonbit-community/xml` | `xmlfmt` |
 | KDL | `lenitain/kdl` | formatter with the parser |
 | HCL | `lenitain/hcl` | formatter with the parser |
-| **YAML** | **eight parsers** | **nothing** |
+| **YAML** | **eight parsers** | **no published toolkit** |
 
-Searches on mooncakes.io and GitHub for a YAML linter, formatter, `yq`-style
-query tool, editor or language server turn up zero MoonBit results. The
-`moonyaml` tree is complete but has no CLI; `moonbit-community/yaml` emits an
-event stream but no diagnostics. That is exactly the shape of a missing tool
-layer, not a missing parser.
+Being precise about what already exists matters, so here is every YAML CLI in
+the ecosystem this project could find, and why it is not the same thing:
 
-So this project **parses nothing itself**. It depends on the parsers and owns
-the parts above them:
+| Project | What it is | What it does not do |
+|---|---|---|
+| [`2892480843/moonyaml`](https://github.com/2892480843/moonyaml) | parser + `yj` CLI | `yj` converts YAML↔JSON; no rules, style profiles, paths, merge, diff, schema or codegen. Not published to mooncakes |
+| [`wuhaiting321/moon-yaml`](https://github.com/wuhaiting321/moon-yaml) | parser + demo CLI | `format` converts to JSON/YAML/tree, `check` is syntax only, `lint` reports trailing spaces, `diff` answers identical/differ; no severities, SARIF, `--fix`, query/edit, merge, schema or codegen. September hackathon demo, not published |
+| [`Gen123s/moonbit-yaml`](https://github.com/Gen123s/moonbit-yaml) | parser with a comment-preserving API | the library edits a tree; `compose-check` is a compose-shaped demo app, not a general CLI. Not published |
+| [`moonbit-community/actionlint`](https://github.com/moonbit-community/actionlint) | GitHub Actions linter | checks workflow semantics, not YAML syntax, style or structure |
+| [`t-ujiie-g/yxl`](https://github.com/t-ujiie-g/yxl) | YAML → `.xlsx` compiler | a spreadsheet tool that happens to read YAML |
+| `MuVirus/moonfig`, `moonrockz/moon-lander-config` | typed configuration loaders | runtime config resolution, not file tooling |
+
+So the claim is not "nothing exists"; it is that **no published package is a
+YAML toolkit**, and the three CLIs above cover conversion, a demo, and one
+domain. None of them can lint with severities and SARIF, format with profiles
+and `--check`, address a path, merge, diff structurally, validate against a
+schema, or generate types. That is the gap this project fills.
+
+`yamlkit` **parses nothing itself**. It depends on the parsers and owns the
+parts above them:
 
 | Parser | What yamlkit takes from it | Used by |
 |---|---|---|
-| [`moonbitstack/moonyaml`](https://github.com/moonbitstack/moonyaml) | `Node` tree that keeps comments, anchors, tags and quoting | `fmt`, `get`, `set`, `unset`, `merge`, `diff`, `info`, `gen` |
+| [`moonbitstack/moonyaml`](https://github.com/moonbitstack/moonyaml) | `Node` tree with anchors, tags, quoting and line-end comments | `fmt`, `get`, `set`, `unset`, `merge`, `diff`, `info`, `gen` |
 | [`moonbit-community/yaml`](https://github.com/moonbit-community/yaml.mbt) | marked event stream (line/column for every token) | `lint` |
 
-Comments survive a rewrite because `moonyaml` stores them; lint points at real
-line and column numbers because `community/yaml` marks its events. Neither
-library can do the other's job, so the boundary is honest rather than
-political.
+Neither library can do the other's job. `moonyaml` keeps some comments but not
+all, so `yamlkit` adds its own pass that reattaches the rest before a rewrite;
+`community/yaml` marks positions but has no rules, so `yamlkit` supplies them.
+The boundary is technical, not political.
 
 ## Install
 
@@ -84,13 +96,13 @@ moon run cmd/yamlkit --target wasm -- --help
 |---|---|
 | `lint` | 15 rules over the text and the event stream; `--fix` repairs the safe ones |
 | `fmt` | normalise layout, quoting and key order, **keeping comments** |
-| `get` | read the value at a path, as YAML, JSON or raw text |
-| `set` | write the value at a path, creating what is missing |
-| `unset` | remove the value at a path (an emptied mapping stays `{}`) |
-| `merge` | deep-merge documents; later files win |
-| `diff` | structural changes between two documents, text or JSON |
-| `check` | validate a document against a JSON Schema subset |
-| `gen` | generate MoonBit structs from a sample document |
+| `get` | read the value at a path, as YAML, JSON or raw text; `--document N` |
+| `set` | write the value at a path, creating what is missing; `--document N` |
+| `unset` | remove a value at a path; an emptied mapping stays `{}` |
+| `merge` | deep-merge single-document files; later files win |
+| `diff` | structural changes, by document when the files hold streams |
+| `check` | validate every document against a JSON Schema subset |
+| `gen` | generate MoonBit structs from a sample document; `--document N` |
 | `info` | shape statistics: documents, nodes, depth |
 | `rules` | list the lint rules |
 | `version` | print the version |
@@ -160,7 +172,9 @@ change the profile. Formatting is idempotent — a test formats twice and
 compares. `--check` exits `1` if a file would change, which is what CI wants;
 `-w` rewrites in place.
 
-Comments attached to a value or at the end of the stream come back unchanged.
+Standalone comments are reattached to the node they sit above before the
+rewrite, so they survive and move with their key when `--sort` is used. A `#`
+inside a block scalar is content and is never touched.
 
 ### Query and edit
 
@@ -192,6 +206,34 @@ path that matches nothing exits `1` rather than pretending it read a value.
 `unset` removes the leaf. A mapping left empty stays as `{}`: "empty" and
 "absent" are different documents to whatever reads the file next, so the tool
 does not decide that for you.
+
+Editing keeps what it was not asked to change: comments, anchors, tags and
+same-line trailing comments all come back. A `$` path is not involved; the
+commands rewrite the tree, not the bytes.
+
+### Multi-document files
+
+A stream is a normal input, not an edge case. Kubernetes manifests, CI configs
+and multi-tenant files are streams.
+
+```bash
+moon run cmd/yamlkit -- set kind Ingress k8s.yaml -i              # first document
+moon run cmd/yamlkit -- get metadata.name --document 1 k8s.yaml   # second
+moon run cmd/yamlkit -- unset metadata.annotations --document 2 k8s.yaml -i
+```
+
+- `set` and `unset` rewrite **all** documents; only the selected one changes.
+  On 0.1.2 and earlier they silently dropped every document after the first —
+  that is fixed, and a test pins it.
+- `--document N` is 0-based. An index past the end is a usage error (`2`), not
+  an empty result.
+- `diff` compares documents by position, so a change in the second document
+  reads `[1].kind: ...`.
+- `check` validates every document and prefixes findings with
+  `document[i]` when there is more than one.
+- `merge` refuses a stream with a clear message rather than merging only the
+  first document. Merge is defined for one document per file.
+- `fmt` formats every document and keeps the `---` separators.
 
 ### Merge
 
@@ -359,6 +401,24 @@ line breaks, which shifts block-scalar line numbers by one. `lint_source`
 parses a normalised copy and still reports the original file's CRLF once, so
 diagnostics line up with what an editor shows.
 
+**Comments get their own pass.** `moonyaml` keeps the block that opens a
+document, a comment that follows an earlier key, and line-end comments; a
+comment directly above the first key of a nested block, or between sequence
+items, is parsed away. `comment.mbt` walks the source once, uses indentation
+and key paths to decide which node each standalone comment belongs to, and
+attaches it to that node's `before` list. Formatting then moves comments with
+their keys; editing rewrites them untouched. A `#` inside a block scalar is
+data and is skipped by the pass.
+
+**Text order is lexicographic.** MoonBit's `String::compare` orders by length
+before content, so `"b" > "aa"`. A key sorter built on it produced `kind`,
+`spec`, `metadata`, `apiVersion`. `order.mbt` compares characters, and both
+`fmt --sort` and the `key-order` rule use it.
+
+**Every document is read.** Editing commands parse the whole stream and replace
+one document, so a multi-document file cannot lose its tail. `merge` says so
+when a file is a stream instead of quietly using the first document.
+
 **`--fix` is conservative.** A fixer that guesses loses data. Only rules whose
 repair is unambiguous are fixed; `truthy` and friends are reported, not
 rewritten, because quoting `no` might not be what the author meant.
@@ -378,6 +438,10 @@ I/O, so `lint` and `diff` drop into a pipeline without a wrapper.
 - `lint` cannot see problems that need type knowledge (`port: "not a number"`),
   which is what `check --schema` is for.
 - `fmt` leaves documents without `---` alone; `lint --fix` is what adds one.
+- A standalone comment inside a multi-line flow collection is not reattached,
+  and an edit drops a comment that sits after the last node of a document
+  (`fmt` keeps it).
+- `merge` is defined for single-document files; it refuses a stream.
 - No language server. That is a separate project, and pretending otherwise
   would be a promise this repository does not keep.
 
@@ -389,13 +453,16 @@ yamlkit/
   diagnostic.mbt     severity, text/JSON/SARIF rendering
   lint.mbt           rules, event-stream walker, fixer
   format.mbt         normalising formatter
+  comment.mbt        reattaches standalone comments to their nodes
+  order.mbt          lexicographic string order
   path.mbt           path grammar
-  node_ops.mbt       get/set/unset/merge/diff/stats
+  node_ops.mbt       get/set/unset/merge/diff/stats, alias resolution
+  stream.mbt         parse/emit/replace documents in a stream
   schema.mbt         JSON Schema subset
   gen.mbt            MoonBit type generation
   yamlkit_test.mbt   library tests
   cli_wbtest.mbt     CLI tests: exit codes and files written
-  cmd/yamlkit/          the executable
+  cmd/yamlkit/       the executable
   examples/          inputs used by the docs and the CI smoke test
   docs/rules.md      one section per lint rule
   docs/cli.md        every flag
@@ -413,14 +480,16 @@ moon test --target wasm
 
 The suite covers each rule, the block-scalar exemption, CRLF handling, path
 parsing (including quoted keys and wildcards), every mutation, merge
-semantics, diff operations, formatting (including a double-format idempotency
-check), schema validation, code generation and the renderers.
+semantics, diff operations (including document positions), formatting
+(including a double-format idempotency check and key ordering), comment
+reattachment, multi-document editing, schema validation, code generation and
+the renderers.
 
 A second group drives the CLI itself — `run` with real argument arrays — and
 asserts the exit codes (`0` clean, `1` findings/difference, `2` misuse) and the
-files it writes, including `lint --fix`, `fmt -w`, `set -i` and `unset -i`.
-`scripts/smoke.sh` does the same against a real binary, so the shell path is
-tested too.
+files it writes, including `lint --fix`, `fmt -w`, `set -i`, `unset -i` and
+`--document`. `scripts/smoke.sh` does the same against a real binary, so the
+shell path is tested too.
 
 ## #proposal
 
@@ -440,20 +509,32 @@ type generation — as a library and a CLI.
 
 ### Why this is not a duplicate
 
-There are eight YAML parsers in the ecosystem and zero YAML tools. This
-project adds no parser: `moonbitstack/moonyaml` and
-`moonbit-community/yaml` remain the parsers, and `yamlkit` depends on both.
-Its scope is comparable to `moonjson-toolkit` for JSON, `toml_cli` for TOML
-and `xmlfmt` for XML — each of which coexists with its parser rather than
-replacing it. Nothing here can be merged into either parser without turning
-that parser into a toolkit, which is precisely the split those projects chose
-not to make.
+There are eight YAML parsers and three small CLIs in the ecosystem, and this
+project duplicates none of them:
+
+- `2892480843/moonyaml`'s `yj` is a converter; it has no lint, format, query,
+  merge, diff, schema or codegen.
+- `wuhaiting321/moon-yaml`'s CLI is a September demo: syntax check, conversion,
+  one trailing-space rule, and an identical/differ diff. No severities, SARIF,
+  `--fix`, style profiles, paths, merge, schema or codegen. Not published.
+- `Gen123s/moonbit-yaml` is a library with a comment-preserving editor and a
+  compose-shaped demo; there is no general CLI and it is not published.
+- `moonbit-community/actionlint` lints GitHub Actions semantics, not YAML.
+
+This project adds no parser: `moonbitstack/moonyaml` and
+`moonbit-community/yaml` remain the parsers, and `yamlkit` depends on both. Its
+scope is comparable to `moonjson-toolkit` for JSON, `toml_cli` for TOML and
+`xmlfmt` for XML — each coexists with its parser rather than replacing it.
+Nothing here can be merged into either parser without turning that parser into
+a toolkit, which is the split those projects chose not to make.
 
 ### Scope
 
 In: 15 lint rules with text/JSON/SARIF output and `--fix`; formatting with
-indent/layout/quoting/key-sort profiles and comment retention; path-based get,
-set, unset with wildcards; deep merge; structural diff (text and JSON);
+indent/layout/quoting/key-sort profiles; a comment reattachment pass so
+standalone comments survive rewrites and move with sorted keys; path-based get,
+set, unset with wildcards and `--document`; whole-stream editing that never
+drops a document; deep merge; structural diff (text and JSON, by document);
 schema check over a practical JSON Schema subset; MoonBit code generation;
 shape statistics; a test suite and CI on three operating systems.
 
@@ -462,10 +543,10 @@ features.
 
 ### Verification
 
-- `moon check --deny-warn`, `moon fmt` clean; 52 tests plus a README doctest.
+- `moon check --deny-warn`, `moon fmt` clean; 72 tests plus a README doctest.
 - `examples/` are exercised by the CI smoke test: lint, `--fix`, format
   idempotency, get/set/merge/diff/check/gen.
-- CI runs on Linux, macOS and Windows.
+- CI runs on Linux, macOS and Windows, plus a native binary job.
 - Every feature above is reachable from the CLI shown in this README.
 
 ### AI disclosure
@@ -482,8 +563,8 @@ published APIs, with licences recorded below.
 |---|---|
 | 01 MoonBit-first | every line of implementation is MoonBit; no wrappers around another language's binary |
 | 02 public repo, steady commits | <https://github.com/Pratricia/yamlkit> |
-| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 53 tests, CI |
-| 04 substantial addition | new project; no prior YAML tooling exists in the ecosystem |
+| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 73 tests, CI |
+| 04 substantial addition | new published toolkit; the three existing YAML CLIs convert, demo or check one domain (table above) |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
 | 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md` and `#proposal` above |
 
