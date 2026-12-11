@@ -4,7 +4,7 @@
 ///|
 /// The version printed by `yamlkit version`.  Kept in step with `moon.mod` by
 /// a test.
-pub let version : String = "0.1.2"
+pub let version : String = "0.1.3"
 
 ///|
 /// The name the tool answers to.
@@ -342,16 +342,35 @@ fn cmd_fmt(args : Array[String]) -> Int32 {
 }
 
 ///|
-fn first_document(source : String) -> @yaml.Node? {
-  try {
-    let documents = @yaml.parse_all(source)
-    if documents.length() == 0 {
+/// Every document in one file, or `None` after printing why it could not be
+/// read.  Commands that edit must see the whole stream, or they would silently
+/// drop every document after the first.
+fn load_stream(file : String, source : String) -> Array[@yaml.Node]? {
+  Some(parse_documents(source)) catch {
+    _ => {
+      eprintln("\{program_name}: \{file}: cannot parse YAML")
       None
-    } else {
-      Some(documents[0])
     }
-  } catch {
-    _ => None
+  }
+}
+
+///|
+/// The document a command should act on.  `--document N` picks one; the first
+/// is the default.  An out-of-range index is a usage error, not an empty
+/// result, so a typo cannot look like "nothing to do".
+fn chosen_document(
+  command : String,
+  opts : Opts,
+  documents : Array[@yaml.Node],
+) -> Int32? {
+  let index = opts.int("--document", 0)
+  if index < 0 || index >= documents.length() {
+    eprintln(
+      "\{program_name} \{command}: document \{index} does not exist; the stream has \{documents.length()}",
+    )
+    None
+  } else {
+    Some(index)
   }
 }
 
@@ -370,7 +389,7 @@ fn value_output(node : @yaml.Node, format : String, indent : Int32) -> String {
 
 ///|
 fn cmd_get(args : Array[String]) -> Int32 {
-  let opts = parse_opts(args, ["--format", "--indent"], [
+  let opts = parse_opts(args, ["--format", "--indent", "--document"], [
     "--json", "--yaml", "--raw", "--all", "-h", "--help",
   ])
   match opts.problem {
@@ -379,7 +398,7 @@ fn cmd_get(args : Array[String]) -> Int32 {
   }
   if wants_help(opts) {
     print_out(
-      "Usage: yamlkit get <path> <file> [--json|--yaml|--raw] [--all] [--indent N]",
+      "Usage: yamlkit get <path> <file> [--json|--yaml|--raw] [--all] [--document N] [--indent N]",
     )
     return 0
   }
@@ -392,10 +411,17 @@ fn cmd_get(args : Array[String]) -> Int32 {
     Some(source) => source
     None => return 2
   }
-  let root = match first_document(source) {
-    Some(root) => root
-    None => return fails("get", "\{file}: cannot parse YAML")
+  let documents = match load_stream(file, source) {
+    Some(documents) => documents
+    None => return 2
   }
+  let index = match chosen_document("get", opts, documents) {
+    Some(index) => index
+    None => return 2
+  }
+  // Aliases carry no value of their own; resolve them so a path that goes
+  // through one still finds the value a reader sees.
+  let root = resolve_aliases(documents[index])
   let segments = parse_path(path) catch {
     PathError(message) => return fails("get", message)
   }
@@ -435,13 +461,15 @@ fn cmd_get(args : Array[String]) -> Int32 {
 
 ///|
 fn cmd_set(args : Array[String]) -> Int32 {
-  let opts = parse_opts(args, [], ["-i", "--in-place", "-h", "--help"])
+  let opts = parse_opts(args, ["--document"], [
+    "-i", "--in-place", "-h", "--help",
+  ])
   match opts.problem {
     Some(p) => return fails("set", p)
     None => ()
   }
   if wants_help(opts) {
-    print_out("Usage: yamlkit set <path> <value> <file> [-i]")
+    print_out("Usage: yamlkit set <path> <value> <file> [-i] [--document N]")
     return 0
   }
   if opts.positional.length() < 3 {
@@ -454,15 +482,24 @@ fn cmd_set(args : Array[String]) -> Int32 {
     Some(source) => source
     None => return 2
   }
-  let root = match first_document(source) {
-    Some(root) => root
-    None => return fails("set", "\{file}: cannot parse YAML")
+  let documents = match load_stream(file, source) {
+    Some(documents) => documents
+    None => return 2
+  }
+  let index = match chosen_document("set", opts, documents) {
+    Some(index) => index
+    None => return 2
   }
   let segments = parse_path(path) catch {
     PathError(message) => return fails("set", message)
   }
-  let updated = set_path(root, segments, value_from_text(value_text))
-  let text = to_yaml(updated)
+  let updated = set_path(
+    documents[index],
+    segments,
+    value_from_text(value_text),
+  )
+  // Every other document is written back untouched.
+  let text = emit_stream(replace_document(documents, index, updated))
   if opts.has("-i") || opts.has("--in-place") {
     if write_source(file, text) {
       0
@@ -477,13 +514,15 @@ fn cmd_set(args : Array[String]) -> Int32 {
 
 ///|
 fn cmd_unset(args : Array[String]) -> Int32 {
-  let opts = parse_opts(args, [], ["-i", "--in-place", "-h", "--help"])
+  let opts = parse_opts(args, ["--document"], [
+    "-i", "--in-place", "-h", "--help",
+  ])
   match opts.problem {
     Some(p) => return fails("unset", p)
     None => ()
   }
   if wants_help(opts) {
-    print_out("Usage: yamlkit unset <path> <file> [-i]")
+    print_out("Usage: yamlkit unset <path> <file> [-i] [--document N]")
     return 0
   }
   if opts.positional.length() < 2 {
@@ -495,14 +534,19 @@ fn cmd_unset(args : Array[String]) -> Int32 {
     Some(source) => source
     None => return 2
   }
-  let root = match first_document(source) {
-    Some(root) => root
-    None => return fails("unset", "\{file}: cannot parse YAML")
+  let documents = match load_stream(file, source) {
+    Some(documents) => documents
+    None => return 2
+  }
+  let index = match chosen_document("unset", opts, documents) {
+    Some(index) => index
+    None => return 2
   }
   let segments = parse_path(path) catch {
     PathError(message) => return fails("unset", message)
   }
-  let text = to_yaml(unset_path(root, segments))
+  let updated = unset_path(documents[index], segments)
+  let text = emit_stream(replace_document(documents, index, updated))
   if opts.has("-i") || opts.has("--in-place") {
     if write_source(file, text) {
       0
@@ -536,21 +580,34 @@ fn cmd_merge(args : Array[String]) -> Int32 {
     Some(source) => source
     None => return 2
   }
-  let mut merged = match first_document(base_source) {
-    Some(root) => root
-    None => return fails("merge", "\{base_path}: cannot parse YAML")
+  let base_documents = match load_stream(base_path, base_source) {
+    Some(documents) => documents
+    None => return 2
   }
+  if base_documents.length() != 1 {
+    return fails(
+      "merge",
+      "\{base_path} holds \{base_documents.length()} documents; merge works on single-document files",
+    )
+  }
+  let mut merged = base_documents[0]
   for i in 1..<opts.positional.length() {
     let path = opts.positional[i]
     let source = match read_source(path) {
       Some(source) => source
       None => return 2
     }
-    match first_document(source) {
-      Some(root) =>
-        merged = merge_nodes(merged, root, opts.has("--append-arrays"))
-      None => return fails("merge", "\{path}: cannot parse YAML")
+    let documents = match load_stream(path, source) {
+      Some(documents) => documents
+      None => return 2
     }
+    if documents.length() != 1 {
+      return fails(
+        "merge",
+        "\{path} holds \{documents.length()} documents; merge works on single-document files",
+      )
+    }
+    merged = merge_nodes(merged, documents[0], opts.has("--append-arrays"))
   }
   let text = to_yaml(merged)
   if opts.has("-i") || opts.has("--in-place") {
@@ -563,6 +620,21 @@ fn cmd_merge(args : Array[String]) -> Int32 {
     print_out(text)
     0
   }
+}
+
+///|
+/// What `diff` compares.  A one-document stream stays that document; a stream
+/// with several is compared as a sequence, so `[1].kind` reads naturally in
+/// the output and a document added at the end shows up as an addition.
+fn diff_root(documents : Array[@yaml.Node]) -> @yaml.Node {
+  if documents.length() == 1 {
+    return resolve_aliases(documents[0])
+  }
+  let items : Array[@yaml.Node] = []
+  for document in documents {
+    items.push(resolve_aliases(document))
+  }
+  @yaml.Node::seq(items)
 }
 
 ///|
@@ -587,14 +659,16 @@ fn cmd_diff(args : Array[String]) -> Int32 {
     Some(source) => source
     None => return 2
   }
-  let before = match first_document(before_source) {
-    Some(root) => root
-    None => return fails("diff", "cannot parse the first file")
+  let before_documents = match load_stream(opts.positional[0], before_source) {
+    Some(documents) => documents
+    None => return 2
   }
-  let after = match first_document(after_source) {
-    Some(root) => root
-    None => return fails("diff", "cannot parse the second file")
+  let after_documents = match load_stream(opts.positional[1], after_source) {
+    Some(documents) => documents
+    None => return 2
   }
+  let before = diff_root(before_documents)
+  let after = diff_root(after_documents)
   let ops = diff_nodes(before, after)
   if opts.has("--json") {
     let buf = StringBuilder()
@@ -682,18 +756,25 @@ fn cmd_check(args : Array[String]) -> Int32 {
       Some(source) => source
       None => return 2
     }
-    let value = @yaml.loads(source) catch {
+    // Validate every document: `loads` would quietly check only the first.
+    let values = @yaml.loads_all(source) catch {
       _ => {
         println("\{path}: cannot parse YAML")
         errors = errors + 1
         continue
       }
     }
-    let issues = validate_schema(value, schema)
-    for issue in issues {
-      println("\{path}: \{issue.path}: \{issue.message}")
+    for i in 0..<values.length() {
+      let issues = validate_schema(values[i], schema)
+      for issue in issues {
+        if values.length() > 1 {
+          println("\{path}: document[\{i}]: \{issue.path}: \{issue.message}")
+        } else {
+          println("\{path}: \{issue.path}: \{issue.message}")
+        }
+      }
+      errors = errors + issues.length()
     }
-    errors = errors + issues.length()
   }
   if errors == 0 {
     0
@@ -704,28 +785,33 @@ fn cmd_check(args : Array[String]) -> Int32 {
 
 ///|
 fn cmd_gen(args : Array[String]) -> Int32 {
-  let opts = parse_opts(args, ["--name"], ["-h", "--help"])
+  let opts = parse_opts(args, ["--name", "--document"], ["-h", "--help"])
   match opts.problem {
     Some(p) => return fails("gen", p)
     None => ()
   }
   if wants_help(opts) {
-    print_out("Usage: yamlkit gen [--name Root] <sample.yaml>")
+    print_out("Usage: yamlkit gen [--name Root] [--document N] <sample.yaml>")
     return 0
   }
   if opts.positional.length() < 1 {
     return fails("gen", "no sample file given")
   }
-  let source = match read_source(opts.positional[0]) {
+  let file = opts.positional[0]
+  let source = match read_source(file) {
     Some(source) => source
     None => return 2
   }
-  let root = match first_document(source) {
-    Some(root) => root
-    None => return fails("gen", "cannot parse the sample")
+  let documents = match load_stream(file, source) {
+    Some(documents) => documents
+    None => return 2
+  }
+  let index = match chosen_document("gen", opts, documents) {
+    Some(index) => index
+    None => return 2
   }
   let name = if opts.has("--name") { opts.get("--name") } else { "Config" }
-  print_out(generate_types(root, name))
+  print_out(generate_types(resolve_aliases(documents[index]), name))
   0
 }
 

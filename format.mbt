@@ -74,7 +74,7 @@ fn sort_pairs(
     let mut j = i - 1
     while j >= 0 {
       let (k, _) = out[j]
-      if key_text(k) <= item_key {
+      if text_leq(key_text(k), item_key) {
         break
       }
       out[j + 1] = out[j]
@@ -127,24 +127,18 @@ pub fn format_source(
   source : String,
   style : @yaml.Style,
 ) -> String raise @yaml.Refused {
-  let documents = @yaml.parse_all(source)
-  let parts : Array[String] = []
+  let documents = parse_documents(source)
+  let formatted : Array[@yaml.Node] = []
   for document in documents {
-    parts.push(@yaml.emit(format_node(document, style), indent=style.indent))
+    formatted.push(format_node(document, style))
   }
-  let mut body = ""
-  if parts.length() == 1 {
-    body = parts[0]
-  } else if parts.length() > 1 {
-    let buf = StringBuilder()
-    for i in 0..<parts.length() {
-      if !parts[i].has_prefix("---") {
-        buf.write_string("---\n")
-      }
-      buf.write_string(parts[i])
-    }
-    body = buf.to_string()
-  }
+  let body = emit_stream(
+    formatted,
+    indent=style.indent,
+    // A single document keeps the marker it came with (`lint --fix` is what
+    // adds one); a stream gets a uniform `---` on every document.
+    always_mark_first=documents.length() > 1,
+  )
   let trailing = trailing_comments(source)
   if trailing.length() == 0 {
     return body

@@ -7,6 +7,10 @@ import {
 }
 
 // Values
+pub fn attach_comments(String, Array[@moonyaml.Node]) -> Array[@moonyaml.Node]
+
+pub fn compare_text(StringView, StringView) -> Int32
+
 pub fn config_from_yaml(String) -> LintConfig
 
 pub fn count_by_rule(Array[Diagnostic]) -> Array[(String, Int32)]
@@ -14,6 +18,10 @@ pub fn count_by_rule(Array[Diagnostic]) -> Array[(String, Int32)]
 pub fn default_style() -> @moonyaml.Style
 
 pub fn diff_nodes(@moonyaml.Node, @moonyaml.Node) -> Array[DiffOp]
+
+pub fn document_at(Array[@moonyaml.Node], Int32) -> @moonyaml.Node?
+
+pub fn emit_stream(Array[@moonyaml.Node], indent? : Int32, always_mark_first? : Bool) -> String
 
 pub fn fix_source(LintConfig, String, String) -> (String, Array[Diagnostic])
 
@@ -35,7 +43,11 @@ pub fn merge_nodes(@moonyaml.Node, @moonyaml.Node, Bool) -> @moonyaml.Node
 
 pub fn node_stats(@moonyaml.Node) -> NodeStats
 
+pub fn parse_documents(String) -> Array[@moonyaml.Node] raise @moonyaml.Refused
+
 pub fn parse_path(StringView) -> Array[Segment] raise PathError
+
+pub fn parse_stream(String) -> Array[@moonyaml.Node] raise @moonyaml.Refused
 
 pub fn path_to_string(Array[Segment]) -> String
 
@@ -44,6 +56,10 @@ pub let program_name : String
 pub fn render_json(Array[Diagnostic]) -> String
 
 pub fn render_sarif(Array[Diagnostic], String) -> String
+
+pub fn replace_document(Array[@moonyaml.Node], Int32, @moonyaml.Node) -> Array[@moonyaml.Node]
+
+pub fn resolve_aliases(@moonyaml.Node) -> @moonyaml.Node
 
 pub let rule_catalog : Array[(String, Severity, String)]
 
@@ -56,6 +72,10 @@ pub fn set_path(@moonyaml.Node, Array[Segment], @moonyaml.Node) -> @moonyaml.Nod
 pub fn sort_diagnostics(Array[Diagnostic]) -> Unit
 
 pub fn style_from_options(Int32, String, String, Bool) -> @moonyaml.Style
+
+pub fn text_gt(StringView, StringView) -> Bool
+
+pub fn text_leq(StringView, StringView) -> Bool
 
 pub fn to_json_text(@moonyaml.Node, Int32) -> String
 

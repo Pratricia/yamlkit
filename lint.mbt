@@ -315,7 +315,7 @@ impl @yamlc.MarkedEventReceiver for Linter with fn on_event(self, event, marker)
         }
         if style_is_plain(style) {
           if self.stack[depth - 1].has_last_key &&
-            self.stack[depth - 1].last_key > value {
+            text_gt(self.stack[depth - 1].last_key, value) {
             self.add(
               "key-order",
               line,

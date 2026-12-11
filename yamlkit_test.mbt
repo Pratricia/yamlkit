@@ -436,3 +436,163 @@ test "fix: a clean file is returned untouched" {
   assert_eq(fixed, source)
   assert_eq(remaining.length(), 0)
 }
+
+///|
+test "format: key order is lexicographic, not by length" {
+  let style = @yamlkit.style_from_options(2, "block", "minimal", true)
+  let source = "apiVersion: v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 1\n"
+  let formatted = @yamlkit.format_source(source, style)
+  let api = formatted.find("apiVersion:")
+  let kind = formatted.find("kind:")
+  let meta = formatted.find("metadata:")
+  let spec = formatted.find("spec:")
+  assert_true(
+    api is Some(_) && kind is Some(_) && meta is Some(_) && spec is Some(_),
+  )
+  match (api, kind, meta, spec) {
+    (Some(a), Some(k), Some(m), Some(s)) => {
+      assert_true(a < k)
+      assert_true(k < m)
+      assert_true(m < s)
+    }
+    _ => ()
+  }
+}
+
+///|
+test "format: a comment above a nested key survives the rewrite" {
+  let style = @yamlkit.style_from_options(2, "auto", "minimal", false)
+  let source = "---\nmetadata:\n  name: web\n  # labels identify the pods\n  labels:\n    app: web\n"
+  let formatted = @yamlkit.format_source(source, style)
+  assert_true(formatted.contains("# labels identify the pods"))
+  assert_true(formatted.contains("labels:"))
+}
+
+///|
+test "format: a comment stays above its key when keys are sorted" {
+  let style = @yamlkit.style_from_options(2, "block", "minimal", true)
+  let source = "z: 1\n# about a\na: 2\n"
+  let formatted = @yamlkit.format_source(source, style)
+  let comment = formatted.find("# about a")
+  let key = formatted.find("a: 2")
+  match (comment, key) {
+    (Some(c), Some(k)) => assert_true(c < k)
+    _ => assert_true(false)
+  }
+}
+
+///|
+test "set: keeps the comment above the value being changed" {
+  let source = "server:\n  # about port\n  port: 8080\n"
+  let documents = @yamlkit.parse_documents(source)
+  let updated = @yamlkit.set_path(
+    documents[0],
+    @yamlkit.parse_path("server.port"),
+    @yaml.Node::scalar("9090"),
+  )
+  let text = @yamlkit.to_yaml(updated)
+  assert_true(text.contains("# about port"))
+  assert_true(text.contains("port: 9090"))
+}
+
+///|
+test "set: keeps the anchor when the anchored value is edited" {
+  let source = "base: &b\n  x: 1\nref: *b\n"
+  let documents = @yamlkit.parse_documents(source)
+  let updated = @yamlkit.set_path(
+    documents[0],
+    @yamlkit.parse_path("base.x"),
+    @yaml.Node::scalar("42"),
+  )
+  let text = @yamlkit.to_yaml(updated)
+  assert_true(text.contains("&b"))
+  assert_true(text.contains("*b"))
+}
+
+///|
+test "stream: editing one document keeps the others" {
+  let source = "---\nkind: Service\n---\nkind: Deployment\n"
+  let documents = @yamlkit.parse_documents(source)
+  assert_eq(documents.length(), 2)
+  let updated = @yamlkit.set_path(
+    documents[1],
+    @yamlkit.parse_path("kind"),
+    @yaml.Node::scalar("StatefulSet"),
+  )
+  let text = @yamlkit.emit_stream(
+    @yamlkit.replace_document(documents, 1, updated),
+  )
+  assert_true(text.contains("Service"))
+  assert_true(text.contains("StatefulSet"))
+  let reread = @yamlkit.parse_documents(text)
+  assert_eq(reread.length(), 2)
+}
+
+///|
+test "stream: a document index is bounds checked" {
+  let documents = @yamlkit.parse_documents("a: 1\n")
+  assert_true(@yamlkit.document_at(documents, 0) is Some(_))
+  assert_true(@yamlkit.document_at(documents, 1) is None)
+  assert_true(@yamlkit.document_at(documents, -1) is None)
+}
+
+///|
+test "alias: resolution reaches the anchored value" {
+  let source = "base: &b\n  x: 1\nref: *b\n"
+  let root = @yaml.parse(source)
+  let reference = @yamlkit.get_path(root, @yamlkit.parse_path("ref"))
+  assert_true(reference is Some(_))
+  match reference {
+    Some(node) =>
+      // The raw alias has no value to show...
+      assert_true(@yamlkit.to_json_text(node, 2).trim() == "null")
+    None => ()
+  }
+  let resolved = @yamlkit.resolve_aliases(root)
+  let value = @yamlkit.get_path(resolved, @yamlkit.parse_path("ref.x"))
+  assert_true(value is Some(_))
+  match value {
+    Some(v) => assert_eq(v.text, "1")
+    None => ()
+  }
+}
+
+///|
+test "lint: key order compares text, not length" {
+  let config = @yamlkit.LintConfig::new()
+  config.set("key-order", @yamlkit.Warning)
+  // `b` sorts after `aa` in a dictionary, even though it is shorter.
+  let (bad, _) = @yamlkit.lint_source(config, "t.yaml", "---\nb: 1\naa: 2\n")
+  assert_true(has_rule(bad, "key-order"))
+  let (good, _) = @yamlkit.lint_source(config, "t.yaml", "---\naa: 1\nb: 2\n")
+  assert_false(has_rule(good, "key-order"))
+}
+
+///|
+test "diagnostics: file names sort by text, not length" {
+  let items = [
+    @yamlkit.Diagnostic::new("b.yaml", 1, 1, "x", @yamlkit.Warning, ""),
+    @yamlkit.Diagnostic::new("aa.yaml", 1, 1, "x", @yamlkit.Warning, ""),
+  ]
+  @yamlkit.sort_diagnostics(items)
+  assert_eq(items[0].file, "aa.yaml")
+  assert_eq(items[1].file, "b.yaml")
+}
+
+///|
+test "diff: a stream with several documents compares by position" {
+  let before = @yaml.Node::seq([
+    @yaml.parse("kind: Service\n"),
+    @yaml.parse("kind: Deployment\n"),
+  ])
+  let after = @yaml.Node::seq([
+    @yaml.parse("kind: Ingress\n"),
+    @yaml.parse("kind: Deployment\n"),
+  ])
+  let ops = @yamlkit.diff_nodes(before, after)
+  assert_eq(ops.length(), 1)
+  match ops[0] {
+    @yamlkit.Changed(path, _, _) => assert_eq(path, "[0].kind")
+    _ => assert_true(false)
+  }
+}

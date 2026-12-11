@@ -51,6 +51,139 @@ fn find_pair(pairs : Array[(@yaml.Node, @yaml.Node)], key : String) -> Int32? {
 }
 
 ///|
+/// Carry what a *reader* of the old value still needs onto its replacement:
+/// the comments around it, its anchor (otherwise aliases would dangle) and its
+/// tag.  A string that was quoted stays quoted when the new value is a string
+/// too, so `set` does not restyle a file it was only asked to edit.
+fn keep_meta(new_node : @yaml.Node, old : @yaml.Node) -> @yaml.Node {
+  let before = if new_node.before.length() == 0 {
+    old.before
+  } else {
+    new_node.before
+  }
+  let after = match new_node.after {
+    Some(_) => new_node.after
+    None => old.after
+  }
+  let anchor = match new_node.anchor {
+    Some(_) => new_node.anchor
+    None => old.anchor
+  }
+  let tag = match new_node.tag {
+    Some(_) => new_node.tag
+    None => old.tag
+  }
+  let style = match (new_node.kind, old.kind) {
+    (@yaml.Kind::Str(_), @yaml.Kind::Str(_)) => old.style
+    _ => new_node.style
+  }
+  {
+    kind: new_node.kind,
+    text: new_node.text,
+    style,
+    flow: new_node.flow,
+    anchor,
+    tag,
+    before,
+    after,
+    explicit: new_node.explicit,
+    closed: new_node.closed,
+  }
+}
+
+///|
+/// Replace every alias with the value its anchor names.  JSON has no aliases,
+/// so `get --json`, `diff` and `gen` resolve them first; `fmt` and `set` do
+/// not, because they must write the `&`/`*` back exactly as written.
+///
+/// A reference cycle (YAML forbids one, a broken document might contain one)
+/// stops at `depth` 64 and leaves the alias in place instead of looping.
+pub fn resolve_aliases(root : @yaml.Node) -> @yaml.Node {
+  let anchors : Map[String, @yaml.Node] = Map([])
+  collect_anchors(root, anchors)
+  expand_aliases(root, anchors, 0)
+}
+
+///|
+fn collect_anchors(
+  node : @yaml.Node,
+  anchors : Map[String, @yaml.Node],
+) -> Unit {
+  match node.anchor {
+    Some(name) => anchors[name] = node
+    None => ()
+  }
+  match node.kind {
+    @yaml.Kind::Mapping(pairs) =>
+      for pair in pairs {
+        let (k, v) = pair
+        collect_anchors(k, anchors)
+        collect_anchors(v, anchors)
+      }
+    @yaml.Kind::Sequence(items) =>
+      for item in items {
+        collect_anchors(item, anchors)
+      }
+    _ => ()
+  }
+}
+
+///|
+fn strip_anchor(node : @yaml.Node) -> @yaml.Node {
+  {
+    kind: node.kind,
+    text: node.text,
+    style: node.style,
+    flow: node.flow,
+    anchor: None,
+    tag: node.tag,
+    before: node.before,
+    after: node.after,
+    explicit: node.explicit,
+    closed: node.closed,
+  }
+}
+
+///|
+fn expand_aliases(
+  node : @yaml.Node,
+  anchors : Map[String, @yaml.Node],
+  depth : Int32,
+) -> @yaml.Node {
+  match node.kind {
+    @yaml.Kind::Alias(name) =>
+      if depth >= 64 {
+        node
+      } else {
+        match anchors.get(name) {
+          // The reference is replaced by the value, so the definition's
+          // anchor is dropped: emitting `&b` at the use site would redefine
+          // it for no reason.
+          Some(target) =>
+            expand_aliases(strip_anchor(target), anchors, depth + 1)
+          None => node
+        }
+      }
+    @yaml.Kind::Mapping(pairs) => {
+      let out : Array[(@yaml.Node, @yaml.Node)] = []
+      for pair in pairs {
+        let (k, v) = pair
+        out.push((k, expand_aliases(v, anchors, depth)))
+      }
+      with_kind(node, @yaml.Kind::Mapping(out))
+    }
+    @yaml.Kind::Sequence(items) => {
+      let out : Array[@yaml.Node] = []
+      for item in items {
+        out.push(expand_aliases(item, anchors, depth))
+      }
+      with_kind(node, @yaml.Kind::Sequence(out))
+    }
+    _ => node
+  }
+}
+
+///|
 /// Every value under `path`.  Wildcards make this a list; a plain path yields
 /// at most one node.
 pub fn select_path(
@@ -165,7 +298,12 @@ fn set_at(
             let (k, v) = pair
             if key_text(k) == name {
               found = true
-              next_pairs.push((k, set_at(v, segments, at + 1, value)))
+              let updated = if at + 1 == segments.length() {
+                keep_meta(value, v)
+              } else {
+                set_at(v, segments, at + 1, value)
+              }
+              next_pairs.push((k, updated))
             } else {
               next_pairs.push(pair)
             }
@@ -198,7 +336,12 @@ fn set_at(
           let next_items : Array[@yaml.Node] = []
           for i in 0..<items.length() {
             if i == index {
-              next_items.push(set_at(items[i], segments, at + 1, value))
+              let updated = if at + 1 == segments.length() {
+                keep_meta(value, items[i])
+              } else {
+                set_at(items[i], segments, at + 1, value)
+              }
+              next_items.push(updated)
             } else {
               next_items.push(items[i])
             }
@@ -493,6 +636,9 @@ pub fn to_yaml(node : @yaml.Node) -> String {
 }
 
 ///|
+/// JSON has no aliases, and an alias node carries no value of its own, so the
+/// tree is expanded before conversion.  Without this, `get ref --json` would
+/// answer `null` for every alias in the document.
 pub fn to_json_text(node : @yaml.Node, indent : Int32) -> String {
-  node.to_json().stringify(indent~)
+  resolve_aliases(node).to_json().stringify(indent~)
 }

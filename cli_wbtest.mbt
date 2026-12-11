@@ -189,3 +189,94 @@ test "cli: every command documents itself" {
     assert_eq(run([command, "--help"]), 0)
   }
 }
+
+///|
+test "cli: a multi-document file is never truncated" {
+  let dir = scratch_dir()
+  let path = "\{dir}/multi-set.yaml"
+  write_text(path, "---\nkind: Service\n---\nkind: Deployment\n")
+  assert_eq(run(["set", "kind", "Ingress", path, "-i"]), 0)
+  let text = read_text(path)
+  assert_true(text.contains("kind: Ingress"))
+  assert_true(text.contains("kind: Deployment"))
+  // The second document is addressable on its own.
+  assert_eq(
+    run(["set", "kind", "StatefulSet", path, "-i", "--document", "1"]),
+    0,
+  )
+  let text2 = read_text(path)
+  assert_true(text2.contains("kind: Ingress"))
+  assert_true(text2.contains("kind: StatefulSet"))
+  // And an index past the end is a usage error, not a no-op.
+  assert_eq(run(["set", "kind", "X", path, "-i", "--document", "2"]), 2)
+  assert_eq(read_text(path), text2)
+}
+
+///|
+test "cli: get addresses one document of a stream" {
+  let dir = scratch_dir()
+  let path = "\{dir}/multi-get.yaml"
+  write_text(path, "---\nname: first\n---\nname: second\n")
+  let out = run(["get", "name", path, "--document", "1", "--raw"])
+  assert_eq(out, 0)
+  let missing = run(["get", "name", path, "--document", "5"])
+  assert_eq(missing, 2)
+}
+
+///|
+test "cli: unset leaves the other documents alone" {
+  let dir = scratch_dir()
+  let path = "\{dir}/multi-unset.yaml"
+  write_text(path, "---\na: 1\nb: 2\n---\nc: 3\nd: 4\n")
+  assert_eq(run(["unset", "b", path, "-i"]), 0)
+  let text = read_text(path)
+  assert_true(text.contains("c: 3"))
+  assert_true(text.contains("d: 4"))
+  assert_true(!text.contains("b: 2"))
+}
+
+///|
+test "cli: diff compares documents by position" {
+  let dir = scratch_dir()
+  let before = "\{dir}/multi-before.yaml"
+  let after = "\{dir}/multi-after.yaml"
+  write_text(before, "---\nkind: Service\n---\nkind: Deployment\n")
+  write_text(after, "---\nkind: Ingress\n---\nkind: Deployment\n")
+  assert_eq(run(["diff", before, after]), 1)
+}
+
+///|
+test "cli: diff is 0 for two equal streams" {
+  let dir = scratch_dir()
+  let path = "\{dir}/multi-same.yaml"
+  write_text(path, "---\na: 1\n---\nb: 2\n")
+  assert_eq(run(["diff", path, path]), 0)
+}
+
+///|
+test "cli: check validates every document" {
+  let dir = scratch_dir()
+  let schema = "\{dir}/doc.schema.yaml"
+  let target = "\{dir}/multi-check.yaml"
+  write_text(schema, "type: object\nrequired: [metadata]\n")
+  write_text(target, "---\nmetadata: {}\n---\nkind: Deployment\n")
+  assert_eq(run(["check", "--schema", schema, target]), 1)
+}
+
+///|
+test "cli: merge refuses a multi-document file instead of dropping documents" {
+  let dir = scratch_dir()
+  let base = "\{dir}/multi-merge-base.yaml"
+  let overlay = "\{dir}/multi-merge-overlay.yaml"
+  write_text(base, "---\na: 1\n---\nb: 2\n")
+  write_text(overlay, "c: 3\n")
+  assert_eq(run(["merge", base, overlay]), 2)
+}
+
+///|
+test "cli: gen can be pointed at one document" {
+  let dir = scratch_dir()
+  let path = "\{dir}/multi-gen.yaml"
+  write_text(path, "---\nname: first\n---\nport: 8080\n")
+  assert_eq(run(["gen", "--name", "Second", "--document", "1", path]), 0)
+}

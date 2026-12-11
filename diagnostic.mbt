@@ -214,15 +214,13 @@ pub fn sort_diagnostics(diagnostics : Array[Diagnostic]) -> Unit {
     while j >= 0 {
       let cur = diagnostics[j]
       let greater = if cur.file != item.file {
-        // Compare file names by their characters; MoonBit strings compare
-        // lexicographically with `<`.
-        cur.file > item.file
+        compare_text(cur.file, item.file) > 0
       } else if cur.line != item.line {
         cur.line > item.line
       } else if cur.column != item.column {
         cur.column > item.column
       } else {
-        cur.rule > item.rule
+        compare_text(cur.rule, item.rule) > 0
       }
       if !greater {
         break
