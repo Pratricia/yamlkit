@@ -511,6 +511,31 @@ output and safe auto-fixes, a comment-preserving formatter, `yq`-style query
 and edit, deep merge, structural diff, a JSON Schema subset check and MoonBit
 type generation — as a library and a CLI.
 
+### Ecosystem audit
+
+Method (2026-12-11): the full mooncakes.io registry — 4,379 modules — was
+downloaded and filtered on name, description and keywords for YAML and
+config-file tooling; GitHub repository search was run for `yaml moonbit`,
+`yml moonbit`, `topic:moonbit`, `yamlfmt`, `yaml-lint`, `yq`, `yaml language
+server` and `yaml editor`; and the `moonbit-community`, `moonbitstack` and
+`moonbitlang` organisations (367 + 101 + 94 repositories) were listed whole.
+Every YAML-related project found is in the table above. None is a published
+YAML toolkit.
+
+What only `yamlkit` does in this ecosystem:
+
+- lint with 15 rules, severities, a YAML configuration file, SARIF output and
+  a conservative `--fix`
+- format with indent / layout / quoting / key-sort profiles, `--check`,
+  idempotency, and standalone comments reattached — the underlying parser
+  drops comments the formatter still has to keep
+- path query and edit that preserve every other document in a multi-document
+  stream, plus structural diff by document position
+- schema validation and MoonBit type generation in the same binary
+
+Those four are not combinations of what `yj`, the `moon-yaml` demo CLI or
+`compose-check` provide; each of them stops before the first item.
+
 ### Why this is not a duplicate
 
 There are eight YAML parsers and three small CLIs in the ecosystem, and this
