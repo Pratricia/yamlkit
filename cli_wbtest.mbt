@@ -308,3 +308,35 @@ test "cli: a directory means every YAML file below it" {
   ensure_dir(dir + "/empty")
   assert_eq(run(["lint", dir + "/empty"]), 2)
 }
+
+///|
+test "cli: a BOM file is parsed and written back without the BOM" {
+  let dir = scratch_dir()
+  let path = "\{dir}/bom.yaml"
+  @fs.write_string_to_file(path, "﻿---\nname: x\n") catch {
+    _ => ()
+  }
+  assert_eq(run(["lint", path]), 0)
+  assert_eq(run(["fmt", "-w", path]), 0)
+  let text = read_text(path)
+  assert_false(text.has_prefix("\u{FEFF}"))
+  assert_true(text.contains("name: x"))
+}
+
+///|
+test "cli: fmt keeps an emoji and its closing quote" {
+  let dir = scratch_dir()
+  let path = "\{dir}/emoji.yaml"
+  write_text(path, "emoji: 🚀\ntext: a🚀b\n")
+  assert_eq(run(["fmt", "-w", path]), 0)
+  assert_eq(read_text(path), "emoji: \"🚀\"\ntext: \"a🚀b\"\n")
+}
+
+///|
+test "cli: lint --fix keeps an emoji while trimming spaces" {
+  let dir = scratch_dir()
+  let path = "\{dir}/emoji-fix.yaml"
+  write_text(path, "---\nname: 🚀   \n")
+  assert_eq(run(["lint", "--fix", path]), 0)
+  assert_eq(read_text(path), "---\nname: 🚀\n")
+}

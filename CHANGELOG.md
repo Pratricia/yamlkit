@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.5 — 2026-12-11
+
+Found while running adversarial inputs through the CLI:
+
+- **UTF-8 BOM files are accepted.** Editors on Windows add a BOM; the parser
+  used to reject the first line. `lint`, `fmt`, `check` and `info` now strip it
+  before parsing (and write it back without the BOM).
+- **Emoji and other astral characters survive a rewrite.** `moonyaml`'s writer
+  drops the rest of a line after such a character (`a🚀b` became `a🚀`).
+  `yamlkit` substitutes them while the writer runs and restores them in the
+  output; a block scalar that contains one is rewritten as a double-quoted
+  scalar with `\n` escapes, so its line breaks are preserved.
+- **A self-referential anchor no longer overflows the stack.** `a: &x [*x]`
+  stops at the reference instead of recursing forever.
+- **String slicing no longer cuts astral characters in half.** `print_out`,
+  CRLF line stripping and `--fix`'s trailing-space trim counted code points but
+  sliced UTF-16 units; a line with an emoji could lose its last character.
+- 80 tests (up from 73), including BOM, emoji round-trip, emoji keys, CRLF with
+  emoji, and the cyclic anchor.
+
 ## 0.1.4 — 2026-12-11
 
 - `lint`, `fmt`, `check` and `info` accept directories: each is walked for

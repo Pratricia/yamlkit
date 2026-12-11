@@ -4,7 +4,7 @@
 ///|
 /// The version printed by `yamlkit version`.  Kept in step with `moon.mod` by
 /// a test.
-pub let version : String = "0.1.4"
+pub let version : String = "0.1.5"
 
 ///|
 /// The name the tool answers to.
@@ -96,9 +96,11 @@ let usage_text : String = "yamlkit - a YAML toolkit for MoonBit\n\nUsage:\n  yam
 
 ///|
 fn print_out(text : String) -> Unit {
-  let chars = chars_of(text)
-  if chars.length() > 0 && chars[chars.length() - 1] == '\n' {
-    println(text[0:chars.length() - 1].to_owned())
+  // String indices count UTF-16 units, while `chars_of` counts code points;
+  // slicing by the latter cuts astral characters in half.  `\n` is ASCII, so
+  // the unit-based length is the right one here.
+  if text.has_suffix("\n") {
+    println(text[0:text.length() - 1].to_owned())
   } else {
     println(text)
   }
@@ -850,7 +852,7 @@ fn cmd_check(args : Array[String]) -> Int32 {
       None => return 2
     }
     // Validate every document: `loads` would quietly check only the first.
-    let values = @yaml.loads_all(source) catch {
+    let values = @yaml.loads_all(strip_bom(source)) catch {
       _ => {
         println("\{path}: cannot parse YAML")
         errors = errors + 1
@@ -931,7 +933,7 @@ fn cmd_info(args : Array[String]) -> Int32 {
       Some(source) => source
       None => return 2
     }
-    let documents = @yaml.parse_all(source) catch {
+    let documents = @yaml.parse_all(strip_bom(source)) catch {
       _ => return fails("info", "\{path}: cannot parse YAML")
     }
     let mut nodes = 0

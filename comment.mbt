@@ -81,10 +81,24 @@ fn unquote_key(text : String) -> String {
     let first = chars[0]
     let last = chars[chars.length() - 1]
     if (first == '"' && last == '"') || (first == '\'' && last == '\'') {
-      return text[1:chars.length() - 1].to_owned()
+      return text[1:text.length() - 1].to_owned()
     }
   }
   text
+}
+
+///|
+/// Build a string from a run of code points.  `String` slicing is in UTF-16
+/// units, so a code-point index cannot be used directly.
+fn chars_slice(chars : Array[Char], start : Int32, end : Int32) -> String {
+  let buf = StringBuilder()
+  let limit = if end > chars.length() { chars.length() } else { end }
+  let mut i = if start < 0 { 0 } else { start }
+  while i < limit {
+    buf.write_char(chars[i])
+    i = i + 1
+  }
+  buf.to_string()
 }
 
 ///|
@@ -114,11 +128,11 @@ fn split_mapping(line : StringView) -> (String, String)? {
     }
     if c == ':' &&
       (i + 1 >= chars.length() || chars[i + 1] == ' ' || chars[i + 1] == '\t') {
-      let key = unquote_key(text[0:i].trim().to_owned())
+      let key = unquote_key(chars_slice(chars, 0, i).trim().to_owned())
       let rest = if i + 1 >= chars.length() {
         ""
       } else {
-        text[i + 1:].trim().to_owned()
+        chars_slice(chars, i + 1, chars.length()).trim().to_owned()
       }
       return Some((key, rest))
     }

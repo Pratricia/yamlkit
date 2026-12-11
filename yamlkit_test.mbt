@@ -596,3 +596,64 @@ test "diff: a stream with several documents compares by position" {
     _ => assert_true(false)
   }
 }
+
+///|
+test "bom: a UTF-8 BOM is not part of the document" {
+  let source = "﻿---\nname: x\n"
+  let (diagnostics, summary) = @yamlkit.lint_source(
+    @yamlkit.LintConfig::new(),
+    "t.yaml",
+    source,
+  )
+  assert_eq(diagnostics.length(), 0)
+  assert_eq(summary.documents, 1)
+  let formatted = @yamlkit.format_source(source, @yamlkit.default_style())
+  assert_false(formatted.has_prefix("\u{FEFF}"))
+  assert_true(formatted.contains("name: x"))
+}
+
+///|
+test "astral: a scalar with an emoji survives a rewrite" {
+  let source = "emoji: 🚀\ntext: a🚀b\n"
+  let formatted = @yamlkit.format_source(source, @yamlkit.default_style())
+  assert_true(formatted.contains("\"🚀\""))
+  assert_true(formatted.contains("a🚀b"))
+  let documents = @yamlkit.parse_documents(formatted)
+  let value = @yamlkit.get_path(documents[0], @yamlkit.parse_path("text"))
+  match value {
+    Some(v) => assert_eq(v.text, "a🚀b")
+    None => assert_true(false)
+  }
+}
+
+///|
+test "astral: a block scalar with an emoji keeps its line breaks" {
+  let source = "script: |\n  one 🚀\n  two\n"
+  let formatted = @yamlkit.format_source(source, @yamlkit.default_style())
+  let documents = @yamlkit.parse_documents(formatted)
+  let value = @yamlkit.get_path(documents[0], @yamlkit.parse_path("script"))
+  match value {
+    Some(v) => assert_eq(v.text, "one 🚀\ntwo\n")
+    None => assert_true(false)
+  }
+}
+
+///|
+test "astral: an emoji key can be addressed" {
+  let source = "🚀: 1\n"
+  let formatted = @yamlkit.format_source(source, @yamlkit.default_style())
+  let documents = @yamlkit.parse_documents(formatted)
+  let value = @yamlkit.get_path(documents[0], @yamlkit.parse_path("\"🚀\""))
+  match value {
+    Some(v) => assert_eq(v.text, "1")
+    None => assert_true(false)
+  }
+}
+
+///|
+test "alias: a self reference does not recurse forever" {
+  let root = @yaml.parse("a: &x [*x]\n")
+  let resolved = @yamlkit.resolve_aliases(root)
+  assert_true(@yamlkit.get_path(resolved, @yamlkit.parse_path("a")) is Some(_))
+  ignore(@yamlkit.to_json_text(resolved, 2))
+}

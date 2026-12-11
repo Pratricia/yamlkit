@@ -404,7 +404,7 @@ fn split_lines(source : String) -> Array[String] {
       let mut line = buf.to_string()
       let chars = chars_of(line)
       if chars.length() > 0 && chars[chars.length() - 1] == '\r' {
-        line = line[0:chars.length() - 1].to_owned()
+        line = line[0:line.length() - 1].to_owned()
       }
       lines.push(line)
       buf.reset()
@@ -416,7 +416,7 @@ fn split_lines(source : String) -> Array[String] {
   if rest.length() > 0 {
     let chars = chars_of(rest)
     if chars.length() > 0 && chars[chars.length() - 1] == '\r' {
-      lines.push(rest[0:chars.length() - 1].to_owned())
+      lines.push(rest[0:rest.length() - 1].to_owned())
     } else {
       lines.push(rest)
     }
@@ -598,7 +598,7 @@ pub fn lint_source(
   file : String,
   source : String,
 ) -> (Array[Diagnostic], LintSummary) {
-  let normalised = to_lf(source)
+  let normalised = to_lf(strip_bom(source))
   let linter = Linter::new(file, config)
   let parser = @yamlc.Parser::Parser(normalised)
   parser.load(linter, true) catch {
@@ -653,16 +653,7 @@ fn can_auto_fix(rule : String) -> Bool {
 
 ///|
 fn trim_end(text : String) -> String {
-  let chars = chars_of(text)
-  let mut end = chars.length()
-  while end > 0 && (chars[end - 1] == ' ' || chars[end - 1] == '\t') {
-    end = end - 1
-  }
-  if end == chars.length() {
-    text
-  } else {
-    text[0:end].to_owned()
-  }
+  text.trim_end().to_owned()
 }
 
 ///|

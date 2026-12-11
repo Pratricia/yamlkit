@@ -110,6 +110,13 @@ expect 2 yamlkit get kind "$tmp/stream.yaml" --document 9
 expect 2 yamlkit merge "$tmp/stream.yaml" examples/overlay.yaml
 expect 1 yamlkit diff "$tmp/stream.yaml" examples/base.yaml
 
+# a BOM is not content, and an emoji must come back with its closing quote
+printf '\xef\xbb\xbf---\nname: x\n' > "$tmp/bom.yaml"
+expect 0 yamlkit lint "$tmp/bom.yaml"
+printf 'emoji: 🚀\n' > "$tmp/emoji.yaml"
+expect 0 yamlkit fmt -w "$tmp/emoji.yaml"
+grep -q '"🚀"' "$tmp/emoji.yaml" || fail "emoji was not written back"
+
 # comments survive a rewrite, and sorting follows the dictionary
 printf -- 'z: 1\n# about a\na: 2\n' > "$tmp/comments.yaml"
 contains "# about a" yamlkit fmt --sort "$tmp/comments.yaml"

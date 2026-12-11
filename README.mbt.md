@@ -11,10 +11,10 @@ a ninth one.
 
 ## Status
 
-- 72 unit tests and one README doctest, all passing
+- 80 unit tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
-- published on mooncakes.io as `Pratricia/yamlkit@0.1.4`
+- published on mooncakes.io as `Pratricia/yamlkit@0.1.5`
 
 ## Why another YAML project
 
@@ -445,6 +445,9 @@ I/O, so `lint` and `diff` drop into a pipeline without a wrapper.
 - A standalone comment inside a multi-line flow collection is not reattached,
   and an edit drops a comment that sits after the last node of a document
   (`fmt` keeps it).
+- A value containing a character outside the BMP (an emoji) is written as a
+  double-quoted scalar; the underlying writer cannot emit such characters
+  natively, so `yamlkit` keeps them intact itself.
 - `merge` is defined for single-document files; it refuses a stream.
 - No language server. That is a separate project, and pretending otherwise
   would be a promise this repository does not keep.
@@ -572,7 +575,7 @@ features.
 
 ### Verification
 
-- `moon check --deny-warn`, `moon fmt` clean; 72 tests plus a README doctest, 73 in total.
+- `moon check --deny-warn`, `moon fmt` clean; 80 tests plus a README doctest, 81 in total.
 - `examples/` are exercised by the CI smoke test: lint, `--fix`, format
   idempotency, get/set/merge/diff/check/gen.
 - CI runs on Linux, macOS and Windows, plus a native binary job.
@@ -592,7 +595,7 @@ published APIs, with licences recorded below.
 |---|---|
 | 01 MoonBit-first | every line of implementation is MoonBit; no wrappers around another language's binary |
 | 02 public repo, steady commits | <https://github.com/Pratricia/yamlkit> |
-| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 73 tests, CI |
+| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 81 tests, CI |
 | 04 substantial addition | new published toolkit; the three existing YAML CLIs convert, demo or check one domain (table above) |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
 | 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md` and `#proposal` above |

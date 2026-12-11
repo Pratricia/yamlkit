@@ -2,20 +2,33 @@
 // SPDX-License-Identifier: Apache-2.0
 
 ///|
+/// Drop a UTF-8 BOM if the file starts with one.  Editors on Windows add it
+/// routinely; YAML does not define it as content, and the parser would reject
+/// the first line otherwise.
+pub fn strip_bom(source : String) -> String {
+  if source.has_prefix("\u{FEFF}") {
+    source[1:].to_owned()
+  } else {
+    source
+  }
+}
+
+///|
 /// Parse a stream and put its standalone comments back on the nodes they sit
 /// above, so format and edit write them out again.
 pub fn parse_documents(
   source : String,
 ) -> Array[@yaml.Node] raise @yaml.Refused {
-  let documents = @yaml.parse_all(source)
-  attach_comments(source, documents)
+  let text = strip_bom(source)
+  let documents = @yaml.parse_all(text)
+  attach_comments(text, documents)
 }
 
 ///|
 /// Every document in a stream, in order.  A file with one document is still a
 /// one-element array, so callers do not need a special case.
 pub fn parse_stream(source : String) -> Array[@yaml.Node] raise @yaml.Refused {
-  @yaml.parse_all(source)
+  @yaml.parse_all(strip_bom(source))
 }
 
 ///|
@@ -36,21 +49,23 @@ pub fn emit_stream(
     Some(value) => value
     None => false
   }
+  let originals : Array[String] = []
   if documents.length() == 0 {
     return ""
   }
   if documents.length() == 1 && !mark_first {
-    return @yaml.emit(documents[0], indent=level)
+    let part = @yaml.emit(protect_astral(documents[0], originals), indent=level)
+    return restore_astral(part, originals)
   }
   let buf = StringBuilder()
   for i in 0..<documents.length() {
-    let part = @yaml.emit(documents[i], indent=level)
+    let part = @yaml.emit(protect_astral(documents[i], originals), indent=level)
     if (i > 0 || mark_first) && !part.has_prefix("---") {
       buf.write_string("---\n")
     }
     buf.write_string(part)
   }
-  buf.to_string()
+  restore_astral(buf.to_string(), originals)
 }
 
 ///|

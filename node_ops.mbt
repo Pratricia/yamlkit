@@ -101,7 +101,7 @@ fn keep_meta(new_node : @yaml.Node, old : @yaml.Node) -> @yaml.Node {
 pub fn resolve_aliases(root : @yaml.Node) -> @yaml.Node {
   let anchors : Map[String, @yaml.Node] = Map([])
   collect_anchors(root, anchors)
-  expand_aliases(root, anchors, 0)
+  expand_aliases(root, anchors, [])
 }
 
 ///|
@@ -145,22 +145,36 @@ fn strip_anchor(node : @yaml.Node) -> @yaml.Node {
 }
 
 ///|
+
+///|
+/// Expand aliases while walking one path through the document.  `visiting`
+/// holds the anchor names currently being expanded: a document that points an
+/// anchor at itself (YAML forbids it, a hand-written file can contain it)
+/// stops with the alias left in place instead of recursing forever.
 fn expand_aliases(
   node : @yaml.Node,
   anchors : Map[String, @yaml.Node],
-  depth : Int32,
+  visiting : Array[String],
 ) -> @yaml.Node {
   match node.kind {
     @yaml.Kind::Alias(name) =>
-      if depth >= 64 {
+      if visiting.contains(name) {
         node
       } else {
         match anchors.get(name) {
           // The reference is replaced by the value, so the definition's
           // anchor is dropped: emitting `&b` at the use site would redefine
           // it for no reason.
-          Some(target) =>
-            expand_aliases(strip_anchor(target), anchors, depth + 1)
+          Some(target) => {
+            visiting.push(name)
+            let expanded = expand_aliases(
+              strip_anchor(target),
+              anchors,
+              visiting,
+            )
+            ignore(visiting.pop())
+            expanded
+          }
           None => node
         }
       }
@@ -168,14 +182,14 @@ fn expand_aliases(
       let out : Array[(@yaml.Node, @yaml.Node)] = []
       for pair in pairs {
         let (k, v) = pair
-        out.push((k, expand_aliases(v, anchors, depth)))
+        out.push((k, expand_aliases(v, anchors, visiting)))
       }
       with_kind(node, @yaml.Kind::Mapping(out))
     }
     @yaml.Kind::Sequence(items) => {
       let out : Array[@yaml.Node] = []
       for item in items {
-        out.push(expand_aliases(item, anchors, depth))
+        out.push(expand_aliases(item, anchors, visiting))
       }
       with_kind(node, @yaml.Kind::Sequence(out))
     }
@@ -631,8 +645,185 @@ pub fn value_from_text(text : String) -> @yaml.Node {
 }
 
 ///|
+fn has_astral(text : String) -> Bool {
+  for c in text {
+    if c.to_int() > 0xFFFF {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn push_sentinel(originals : Array[String], replacement : String) -> String {
+  let index = originals.length()
+  originals.push(replacement)
+  "\u{E000}" + index.to_string() + "\u{E001}"
+}
+
+///|
+/// `moonyaml`'s writer cannot write a character outside the BMP: the scalar,
+/// the rest of its line, and sometimes the next line are lost.  Such a
+/// character becomes a private-use sentinel before emission and is put back
+/// afterwards by a scan over the output, so the writer only sees characters it
+/// can handle and the file carries the original text.
+///
+/// A string that needs this is written as a double-quoted scalar, so its line
+/// breaks have to become `\n` escapes as well: a block scalar cannot carry an
+/// escape and a raw newline inside quotes would fold to a space.
+fn substitute_astral(text : String, originals : Array[String]) -> String {
+  if !has_astral(text) {
+    return text
+  }
+  let buf = StringBuilder()
+  for c in text {
+    if c.to_int() > 0xFFFF {
+      let one = StringBuilder()
+      one.write_char(c)
+      buf.write_string(push_sentinel(originals, one.to_string()))
+    } else {
+      match c {
+        '\n' => buf.write_string(push_sentinel(originals, "\\n"))
+        '\t' => buf.write_string(push_sentinel(originals, "\\t"))
+        '\r' => buf.write_string(push_sentinel(originals, "\\r"))
+        _ => buf.write_char(c)
+      }
+    }
+  }
+  buf.to_string()
+}
+
+///|
+/// Put the original characters back.  `String::replace_all` loses the text
+/// after a replacement that contains a surrogate pair, so the scan is done
+/// here, one code point at a time.
+fn restore_astral(text : String, originals : Array[String]) -> String {
+  let chars : Array[Char] = []
+  for c in text {
+    chars.push(c)
+  }
+  let buf = StringBuilder()
+  let mut i = 0
+  while i < chars.length() {
+    let code = chars[i].to_int()
+    if code == 0xE000 {
+      let mut j = i + 1
+      let mut value = 0
+      let mut digits = 0
+      while j < chars.length() {
+        let digit = chars[j].to_int()
+        if digit < 48 || digit > 57 {
+          break
+        }
+        value = value * 10 + (digit - 48)
+        digits = digits + 1
+        j = j + 1
+      }
+      if digits > 0 &&
+        j < chars.length() &&
+        chars[j].to_int() == 0xE001 &&
+        value < originals.length() {
+        buf.write_string(originals[value])
+        i = j + 1
+        continue
+      }
+    }
+    buf.write_char(chars[i])
+    i = i + 1
+  }
+  buf.to_string()
+}
+
+///|
+fn protect_astral(node : @yaml.Node, originals : Array[String]) -> @yaml.Node {
+  let before : Array[String] = []
+  for line in node.before {
+    before.push(substitute_astral(line, originals))
+  }
+  let after = match node.after {
+    Some(line) => Some(substitute_astral(line, originals))
+    None => None
+  }
+  let text = substitute_astral(node.text, originals)
+  match node.kind {
+    @yaml.Kind::Str(value) => {
+      let escaped = substitute_astral(value, originals)
+      let style = if escaped == value {
+        node.style
+      } else {
+        @yaml.ScalarStyle::Double
+      }
+      {
+        kind: @yaml.Kind::Str(escaped),
+        text,
+        style,
+        flow: node.flow,
+        anchor: node.anchor,
+        tag: node.tag,
+        before,
+        after,
+        explicit: node.explicit,
+        closed: node.closed,
+      }
+    }
+    @yaml.Kind::Mapping(pairs) => {
+      let out : Array[(@yaml.Node, @yaml.Node)] = []
+      for pair in pairs {
+        let (k, v) = pair
+        out.push((protect_astral(k, originals), protect_astral(v, originals)))
+      }
+      {
+        kind: @yaml.Kind::Mapping(out),
+        text,
+        style: node.style,
+        flow: node.flow,
+        anchor: node.anchor,
+        tag: node.tag,
+        before,
+        after,
+        explicit: node.explicit,
+        closed: node.closed,
+      }
+    }
+    @yaml.Kind::Sequence(items) => {
+      let out : Array[@yaml.Node] = []
+      for item in items {
+        out.push(protect_astral(item, originals))
+      }
+      {
+        kind: @yaml.Kind::Sequence(out),
+        text,
+        style: node.style,
+        flow: node.flow,
+        anchor: node.anchor,
+        tag: node.tag,
+        before,
+        after,
+        explicit: node.explicit,
+        closed: node.closed,
+      }
+    }
+    _ =>
+      {
+        kind: node.kind,
+        text,
+        style: node.style,
+        flow: node.flow,
+        anchor: node.anchor,
+        tag: node.tag,
+        before,
+        after,
+        explicit: node.explicit,
+        closed: node.closed,
+      }
+  }
+}
+
+///|
 pub fn to_yaml(node : @yaml.Node) -> String {
-  @yaml.emit(node)
+  let originals : Array[String] = []
+  let guarded = protect_astral(node, originals)
+  restore_astral(@yaml.emit(guarded), originals)
 }
 
 ///|

@@ -71,6 +71,8 @@ pub fn set_path(@moonyaml.Node, Array[Segment], @moonyaml.Node) -> @moonyaml.Nod
 
 pub fn sort_diagnostics(Array[Diagnostic]) -> Unit
 
+pub fn strip_bom(String) -> String
+
 pub fn style_from_options(Int32, String, String, Bool) -> @moonyaml.Style
 
 pub fn text_gt(StringView, StringView) -> Bool
