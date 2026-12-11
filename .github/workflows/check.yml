@@ -63,7 +63,12 @@ jobs:
 
       - name: The binary itself runs
         run: |
-          BIN="_build/native/release/build/cmd/main/main"
+          BIN="_build/native/release/build/cmd/main/main.exe"
           test -x "$BIN"
           "$BIN" version
-          "$BIN" lint examples/messy.yaml || test $? -eq 1
+          set +e
+          "$BIN" lint examples/messy.yaml
+          code=$?
+          set -e
+          echo "lint exit=$code"
+          test "$code" -eq 1
