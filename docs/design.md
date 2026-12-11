@@ -72,11 +72,11 @@ than hidden.
 | `schema.mbt` | JSON Schema subset over `@json.Json` | core `json` |
 | `gen.mbt` | MoonBit struct inference from a sample tree | `moonyaml` |
 | `cli.mbt` | argument parsing, subcommands, configuration, exit codes | all of the above |
-| `cmd/main/main.mbt` | `@env.args()` → `run` → `@env.exit` | `cli.mbt` |
+| `cmd/yamlkit/main.mbt` | `@env.args()` → `run` → `@env.exit` | `cli.mbt` |
 
 The executable holds no logic. Every command is a function of
 `(argv, files) -> stdout, stderr, exit code` that a test can call directly;
-`cmd/main/main.mbt` is twelve lines.
+`cmd/yamlkit/main.mbt` is twelve lines.
 
 ## Data flow
 

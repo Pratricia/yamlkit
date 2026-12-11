@@ -3,14 +3,14 @@
 # it works the same way through `moon run`.
 #
 #   YAMLKIT="/path/to/yamlkit" ./scripts/smoke.sh
-#   ./scripts/smoke.sh            # uses `moon run cmd/main --target wasm --`
+#   ./scripts/smoke.sh            # uses `moon run cmd/yamlkit --target wasm --`
 set -uo pipefail
 
 if [ -n "${YAMLKIT:-}" ]; then
   yamlkit() { "$YAMLKIT" "$@"; }
 else
   yamlkit() {
-    moon run cmd/main --target "${YAMLKIT_TARGET:-wasm}" -- "$@"
+    moon run cmd/yamlkit --target "${YAMLKIT_TARGET:-wasm}" -- "$@"
   }
 fi
 

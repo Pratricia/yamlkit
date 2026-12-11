@@ -14,7 +14,7 @@ one.
 - 52 unit tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
-- published on mooncakes.io as `Pratricia/yamlkit@0.1.1`
+- published on mooncakes.io as `Pratricia/yamlkit@0.1.2`
 
 ## Why another YAML project
 
@@ -59,14 +59,23 @@ moon add Pratricia/yamlkit
 As a command:
 
 ```bash
-moon install Pratricia/yamlkit/cmd/main
+moon install Pratricia/yamlkit/cmd/yamlkit
+```
+
+`moon install` compiles a native binary, so it needs a C toolchain: MSVC on
+Windows, gcc or clang elsewhere. On a machine without one, build for Wasm
+instead — no C compiler involved:
+
+```bash
+moon build --target wasm
+moonrun _build/wasm/debug/build/cmd/yamlkit/yamlkit.wasm -- --help
 ```
 
 Or build it from a checkout:
 
 ```bash
 moon build --target wasm
-moon run cmd/main --target wasm -- --help
+moon run cmd/yamlkit --target wasm -- --help
 ```
 
 ## Commands
@@ -102,7 +111,7 @@ hand-written.
 
 ### Lint
 
-`moon run cmd/main -- lint examples/messy.yaml`:
+`moon run cmd/yamlkit -- lint examples/messy.yaml`:
 
 ```text
 examples/messy.yaml:2:1: [warning] document-start: stream does not begin with `---`
@@ -121,7 +130,7 @@ outside block scalars, the final newline, `# ` before comment text and a
 missing `---`. Every other rule returns with a message, on the fixed text:
 
 ```bash
-moon run cmd/main -- lint --fix examples/messy.yaml
+moon run cmd/yamlkit -- lint --fix examples/messy.yaml
 ```
 
 ```text
@@ -133,7 +142,7 @@ examples/messy.yaml:22:18: [warning] truthy: ...
 
 ### Format
 
-`moon run cmd/main -- fmt --sort examples/unsorted.yaml`:
+`moon run cmd/yamlkit -- fmt --sort examples/unsorted.yaml`:
 
 ```yaml
 # a small file used to show `fmt`
@@ -156,10 +165,10 @@ Comments attached to a value or at the end of the stream come back unchanged.
 ### Query and edit
 
 ```bash
-moon run cmd/main -- get server.tls examples/base.yaml
-moon run cmd/main -- get server examples/base.yaml --json
-moon run cmd/main -- set server.port 9090 examples/base.yaml
-moon run cmd/main -- unset logging.format examples/overlay.yaml
+moon run cmd/yamlkit -- get server.tls examples/base.yaml
+moon run cmd/yamlkit -- get server examples/base.yaml --json
+moon run cmd/yamlkit -- set server.port 9090 examples/base.yaml
+moon run cmd/yamlkit -- unset logging.format examples/overlay.yaml
 ```
 
 ```yaml
@@ -186,7 +195,7 @@ does not decide that for you.
 
 ### Merge
 
-`moon run cmd/main -- merge examples/base.yaml examples/overlay.yaml`:
+`moon run cmd/yamlkit -- merge examples/base.yaml examples/overlay.yaml`:
 
 ```yaml
 ---
@@ -206,7 +215,7 @@ is given, and scalars from later files win.
 
 ### Diff
 
-`moon run cmd/main -- diff examples/base.yaml examples/overlay.yaml`:
+`moon run cmd/yamlkit -- diff examples/base.yaml examples/overlay.yaml`:
 
 ```text
 - server.host: "localhost"
@@ -226,7 +235,7 @@ The supported subset is what configuration files use: `type`, `enum`,
 `required`, `properties`, `additionalProperties`, `items`, `minimum`,
 `maximum`, `minLength`, `maxLength`, `minItems`, `maxItems` and `nullable`.
 
-`moon run cmd/main -- check --schema examples/server.schema.yaml examples/settings.bad.yaml`:
+`moon run cmd/yamlkit -- check --schema examples/server.schema.yaml examples/settings.bad.yaml`:
 
 ```text
 examples/settings.bad.yaml: $.server.host: expected string, found number
@@ -237,7 +246,7 @@ examples/settings.bad.yaml: $: unknown property 'extra'
 
 ### Generate MoonBit types
 
-`moon run cmd/main -- gen --name Deploy examples/deployment.yaml` writes
+`moon run cmd/yamlkit -- gen --name Deploy examples/deployment.yaml` writes
 structs with `#derive(@json.ToJson, @json.FromJson, Debug, Eq)`, one per
 mapping shape, keys turned into identifiers (`my-key` becomes `my_key`,
 `type` becomes `type_`), scalars typed from their content. Pipe it into a
@@ -296,7 +305,7 @@ Pass it with `--config yamlkit.yml`. A rule is set to `off`, `info`,
 
 - name: Lint YAML
   run: |
-    moon install Pratricia/yamlkit/cmd/main
+    moon install Pratricia/yamlkit/cmd/yamlkit
     ~/.moon/bin/yamlkit lint --min-severity warning config/ .github/
 
 - name: Format check
@@ -386,7 +395,7 @@ yamlkit/
   gen.mbt            MoonBit type generation
   yamlkit_test.mbt   library tests
   cli_wbtest.mbt     CLI tests: exit codes and files written
-  cmd/main/          the executable
+  cmd/yamlkit/          the executable
   examples/          inputs used by the docs and the CI smoke test
   docs/rules.md      one section per lint rule
   docs/cli.md        every flag
@@ -473,7 +482,7 @@ published APIs, with licences recorded below.
 |---|---|
 | 01 MoonBit-first | every line of implementation is MoonBit; no wrappers around another language's binary |
 | 02 public repo, steady commits | <https://github.com/Pratricia/yamlkit> |
-| 03 runnable | `moon run cmd/main --target wasm -- --help`, `examples/`, 53 tests, CI |
+| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 53 tests, CI |
 | 04 substantial addition | new project; no prior YAML tooling exists in the ecosystem |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
 | 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md` and `#proposal` above |

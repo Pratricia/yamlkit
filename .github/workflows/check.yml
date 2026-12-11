@@ -42,7 +42,7 @@ jobs:
         run: moon build --target wasm
 
       - name: CLI answers
-        run: moon run cmd/main --target wasm -- version
+        run: moon run cmd/yamlkit --target wasm -- version
 
   cli:
     name: cli smoke (native)
@@ -59,6 +59,17 @@ jobs:
       - name: Build for the host
         run: moon build --target native --release
 
+      - name: Install the documented way
+        run: |
+          moon install ./cmd/yamlkit --bin "$RUNNER_TEMP/bin"
+          "$RUNNER_TEMP/bin/yamlkit" version
+          set +e
+          "$RUNNER_TEMP/bin/yamlkit" lint examples/messy.yaml
+          code=$?
+          set -e
+          echo "installed binary lint exit=$code"
+          test "$code" -eq 1
+
       - name: Docs in sync
         run: bash scripts/sync_readme.sh --check
 
@@ -67,7 +78,7 @@ jobs:
 
       - name: The binary itself runs
         run: |
-          BIN="_build/native/release/build/cmd/main/main.exe"
+          BIN="_build/native/release/build/cmd/yamlkit/yamlkit.exe"
           test -x "$BIN"
           "$BIN" version
           set +e
@@ -79,7 +90,7 @@ jobs:
 
       - name: yamlkit lints its own YAML
         run: |
-          BIN="_build/native/release/build/cmd/main/main.exe"
+          BIN="_build/native/release/build/cmd/yamlkit/yamlkit.exe"
           "$BIN" lint .github/workflows/check.yml \
             examples/compose.yaml examples/ci.yaml \
             examples/deployment.yaml examples/settings.yaml

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.2 — 2026-12-11
+
+- The executable package moved from `cmd/main` to `cmd/yamlkit`, so
+  `moon install` puts a binary named `yamlkit` on the PATH instead of `main`.
+- Install docs mention the native C toolchain requirement and the Wasm
+  alternative (`moonrun .../yamlkit.wasm`) for machines without one.
+- CI installs the package from the checkout and runs the installed binary, so
+  the documented install path is tested.
+
 ## 0.1.1 — 2026-12-11
 
 - `get` exits `1` when a path matches nothing, so "not found" is no longer
