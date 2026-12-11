@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.6 — 2026-12-11
+
+- Removed the astral "protection" layer added in 0.1.5. It was not necessary:
+  `moonyaml` writes emoji correctly. The truncation came from yamlkit's own
+  code-point-versus-UTF-16 slicing, which is fixed; values, keys, block scalars
+  and comments now keep their original style.
+
 ## 0.1.5 — 2026-12-11
 
 Found while running adversarial inputs through the CLI:
@@ -7,11 +14,10 @@ Found while running adversarial inputs through the CLI:
 - **UTF-8 BOM files are accepted.** Editors on Windows add a BOM; the parser
   used to reject the first line. `lint`, `fmt`, `check` and `info` now strip it
   before parsing (and write it back without the BOM).
-- **Emoji and other astral characters survive a rewrite.** `moonyaml`'s writer
-  drops the rest of a line after such a character (`a🚀b` became `a🚀`).
-  `yamlkit` substitutes them while the writer runs and restores them in the
-  output; a block scalar that contains one is rewritten as a double-quoted
-  scalar with `\n` escapes, so its line breaks are preserved.
+- **Emoji and other astral characters are no longer truncated.** The cause was
+  yamlkit's own slicing (`print_out`, CRLF stripping, `trim_end`), which
+  counted code points but sliced UTF-16 units; a line with an emoji lost its
+  last character. 0.1.5 shipped a temporary workaround, removed in 0.1.6.
 - **A self-referential anchor no longer overflows the stack.** `a: &x [*x]`
   stops at the reference instead of recursing forever.
 - **String slicing no longer cuts astral characters in half.** `print_out`,

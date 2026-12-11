@@ -49,23 +49,21 @@ pub fn emit_stream(
     Some(value) => value
     None => false
   }
-  let originals : Array[String] = []
   if documents.length() == 0 {
     return ""
   }
   if documents.length() == 1 && !mark_first {
-    let part = @yaml.emit(protect_astral(documents[0], originals), indent=level)
-    return restore_astral(part, originals)
+    return @yaml.emit(documents[0], indent=level)
   }
   let buf = StringBuilder()
   for i in 0..<documents.length() {
-    let part = @yaml.emit(protect_astral(documents[i], originals), indent=level)
+    let part = @yaml.emit(documents[i], indent=level)
     if (i > 0 || mark_first) && !part.has_prefix("---") {
       buf.write_string("---\n")
     }
     buf.write_string(part)
   }
-  restore_astral(buf.to_string(), originals)
+  buf.to_string()
 }
 
 ///|

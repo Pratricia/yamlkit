@@ -616,8 +616,8 @@ test "bom: a UTF-8 BOM is not part of the document" {
 test "astral: a scalar with an emoji survives a rewrite" {
   let source = "emoji: 🚀\ntext: a🚀b\n"
   let formatted = @yamlkit.format_source(source, @yamlkit.default_style())
-  assert_true(formatted.contains("\"🚀\""))
-  assert_true(formatted.contains("a🚀b"))
+  assert_true(formatted.contains("emoji: 🚀"))
+  assert_true(formatted.contains("text: a🚀b"))
   let documents = @yamlkit.parse_documents(formatted)
   let value = @yamlkit.get_path(documents[0], @yamlkit.parse_path("text"))
   match value {

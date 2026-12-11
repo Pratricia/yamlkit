@@ -324,12 +324,12 @@ test "cli: a BOM file is parsed and written back without the BOM" {
 }
 
 ///|
-test "cli: fmt keeps an emoji and its closing quote" {
+test "cli: fmt keeps an emoji intact" {
   let dir = scratch_dir()
   let path = "\{dir}/emoji.yaml"
   write_text(path, "emoji: 🚀\ntext: a🚀b\n")
   assert_eq(run(["fmt", "-w", path]), 0)
-  assert_eq(read_text(path), "emoji: \"🚀\"\ntext: \"a🚀b\"\n")
+  assert_eq(read_text(path), "emoji: 🚀\ntext: a🚀b\n")
 }
 
 ///|

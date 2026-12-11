@@ -14,7 +14,7 @@ a ninth one.
 - 80 unit tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
-- published on mooncakes.io as `Pratricia/yamlkit@0.1.5`
+- published on mooncakes.io as `Pratricia/yamlkit@0.1.6`
 
 ## Why another YAML project
 
@@ -445,9 +445,7 @@ I/O, so `lint` and `diff` drop into a pipeline without a wrapper.
 - A standalone comment inside a multi-line flow collection is not reattached,
   and an edit drops a comment that sits after the last node of a document
   (`fmt` keeps it).
-- A value containing a character outside the BMP (an emoji) is written as a
-  double-quoted scalar; the underlying writer cannot emit such characters
-  natively, so `yamlkit` keeps them intact itself.
+
 - `merge` is defined for single-document files; it refuses a stream.
 - No language server. That is a separate project, and pretending otherwise
   would be a promise this repository does not keep.

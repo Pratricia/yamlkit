@@ -115,7 +115,7 @@ printf '\xef\xbb\xbf---\nname: x\n' > "$tmp/bom.yaml"
 expect 0 yamlkit lint "$tmp/bom.yaml"
 printf 'emoji: 🚀\n' > "$tmp/emoji.yaml"
 expect 0 yamlkit fmt -w "$tmp/emoji.yaml"
-grep -q '"🚀"' "$tmp/emoji.yaml" || fail "emoji was not written back"
+grep -qx 'emoji: 🚀' "$tmp/emoji.yaml" || fail "emoji was not written back"
 
 # comments survive a rewrite, and sorting follows the dictionary
 printf -- 'z: 1\n# about a\na: 2\n' > "$tmp/comments.yaml"
