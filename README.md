@@ -11,7 +11,7 @@ a ninth one.
 
 ## Status
 
-- 73 unit tests and one README doctest, all passing
+- 72 unit tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
 - published on mooncakes.io as `Pratricia/yamlkit@0.1.4`
@@ -547,7 +547,7 @@ features.
 
 ### Verification
 
-- `moon check --deny-warn`, `moon fmt` clean; 73 tests plus a README doctest.
+- `moon check --deny-warn`, `moon fmt` clean; 72 tests plus a README doctest, 73 in total.
 - `examples/` are exercised by the CI smoke test: lint, `--fix`, format
   idempotency, get/set/merge/diff/check/gen.
 - CI runs on Linux, macOS and Windows, plus a native binary job.
@@ -567,7 +567,7 @@ published APIs, with licences recorded below.
 |---|---|
 | 01 MoonBit-first | every line of implementation is MoonBit; no wrappers around another language's binary |
 | 02 public repo, steady commits | <https://github.com/Pratricia/yamlkit> |
-| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 74 tests, CI |
+| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 73 tests, CI |
 | 04 substantial addition | new published toolkit; the three existing YAML CLIs convert, demo or check one domain (table above) |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
 | 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md` and `#proposal` above |
