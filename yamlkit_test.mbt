@@ -657,3 +657,58 @@ test "alias: a self reference does not recurse forever" {
   assert_true(@yamlkit.get_path(resolved, @yamlkit.parse_path("a")) is Some(_))
   ignore(@yamlkit.to_json_text(resolved, 2))
 }
+
+///|
+test "schema: ref, allOf, anyOf, oneOf, const and uniqueItems" {
+  let schema = @yaml.loads(
+    "$defs:\n  port:\n    type: integer\n    minimum: 1\n    maximum: 65535\ntype: object\nrequired: [server, tags]\nproperties:\n  server:\n    allOf:\n      - type: object\n        required: [port]\n      - properties:\n          port:\n            $ref: \"#/$defs/port\"\n  tags:\n    type: array\n    uniqueItems: true\n    items:\n      type: string\n  mode:\n    oneOf:\n      - const: fast\n      - const: safe\n  note:\n    anyOf:\n      - type: string\n      - type: \"null\"\nminProperties: 2\nmaxProperties: 6\n",
+  )
+  let good = @yaml.loads(
+    "server:\n  port: 8080\ntags: [a, b]\nmode: fast\nnote: hello\n",
+  )
+  assert_eq(@yamlkit.validate_schema(good, schema).length(), 0)
+  let bad = @yaml.loads(
+    "server:\n  port: 70000\ntags: [a, a]\nmode: medium\nnote: 12\nextra: 1\n",
+  )
+  let issues = @yamlkit.validate_schema(bad, schema)
+  assert_eq(issues.length(), 4)
+  assert_true(issues[0].message.contains("maximum 65535"))
+  assert_true(issues[1].message.contains("not unique"))
+  assert_true(issues[2].message.contains("oneOf"))
+  assert_true(issues[3].message.contains("anyOf"))
+}
+
+///|
+test "schema: minProperties and maxProperties" {
+  let schema = @yaml.loads("type: object\nminProperties: 2\nmaxProperties: 3\n")
+  assert_eq(@yamlkit.validate_schema(@yaml.loads("a: 1\n"), schema).length(), 1)
+  assert_eq(
+    @yamlkit.validate_schema(@yaml.loads("a: 1\nb: 2\nc: 3\nd: 4\n"), schema).length(),
+    1,
+  )
+  assert_eq(
+    @yamlkit.validate_schema(@yaml.loads("a: 1\nb: 2\n"), schema).length(),
+    0,
+  )
+}
+
+///|
+test "schema: an unresolved ref is reported" {
+  let schema = @yaml.loads(
+    "type: object\nproperties:\n  a:\n    $ref: \"#/$defs/missing\"\n",
+  )
+  let issues = @yamlkit.validate_schema(@yaml.loads("a: 1\n"), schema)
+  assert_eq(issues.length(), 1)
+  assert_true(issues[0].message.contains("cannot resolve"))
+}
+
+///|
+test "schema: a recursive ref terminates" {
+  let schema = @yaml.loads(
+    "$defs:\n  node:\n    type: object\n    properties:\n      next:\n        $ref: \"#/$defs/node\"\n$ref: \"#/$defs/node\"\n",
+  )
+  let value = @yaml.loads("next:\n  next:\n    next:\n      next: 1\n")
+  // The innermost value is a number where an object is expected.
+  let issues = @yamlkit.validate_schema(value, schema)
+  assert_true(issues.length() >= 1)
+}

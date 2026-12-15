@@ -54,31 +54,134 @@ fn path_of_index(parent : String, index : Int32) -> String {
 }
 
 ///|
+fn issue(issues : Array[SchemaIssue], path : String, message : String) -> Unit {
+  issues.push({ path, message, })
+}
+
+///|
+/// Split a JSON pointer body (the part after `#/`) on `/`.
+fn pointer_segments(text : String) -> Array[String] {
+  let out : Array[String] = []
+  let buf = StringBuilder()
+  for c in text {
+    if c == '/' {
+      out.push(buf.to_string())
+      buf.reset()
+    } else {
+      buf.write_char(c)
+    }
+  }
+  out.push(buf.to_string())
+  out
+}
+
+///|
+/// `~1` is `/` and `~0` is `~` inside a JSON pointer segment.
+fn unescape_pointer(text : String) -> String {
+  let chars = chars_of(text)
+  let buf = StringBuilder()
+  let mut i = 0
+  while i < chars.length() {
+    if chars[i] == '~' && i + 1 < chars.length() {
+      let next = chars[i + 1]
+      if next == '1' {
+        buf.write_char('/')
+        i = i + 2
+        continue
+      }
+      if next == '0' {
+        buf.write_char('~')
+        i = i + 2
+        continue
+      }
+    }
+    buf.write_char(chars[i])
+    i = i + 1
+  }
+  buf.to_string()
+}
+
+///|
+fn parse_index(text : String) -> Int32? {
+  let chars = chars_of(text)
+  if chars.length() == 0 {
+    return None
+  }
+  let mut value = 0
+  for c in chars {
+    if c < '0' || c > '9' {
+      return None
+    }
+    value = value * 10 + (c.to_int() - '0'.to_int())
+  }
+  Some(value)
+}
+
+///|
+/// Resolve a local JSON pointer such as `#/$defs/port` or `#/definitions/name`
+/// against the root schema.  Remote references are not fetched: a schema
+/// check must work offline.
+fn resolve_ref(root : @json.Json, reference : String) -> @json.Json? {
+  if reference == "#" {
+    return Some(root)
+  }
+  if !reference.has_prefix("#/") {
+    return None
+  }
+  let mut current = root
+  for segment in pointer_segments(reference[2:].to_owned()) {
+    let key = unescape_pointer(segment)
+    match current {
+      @json.Json::Object(map) =>
+        match map.get(key) {
+          Some(next) => current = next
+          None => return None
+        }
+      @json.Json::Array(items) =>
+        match parse_index(key) {
+          Some(index) =>
+            if index >= 0 && index < items.length() {
+              current = items[index]
+            } else {
+              return None
+            }
+          None => return None
+        }
+      _ => return None
+    }
+  }
+  Some(current)
+}
+
+///|
 /// Validate `value` against the JSON Schema subset that configuration files
-/// actually use: `type`, `enum`, `required`, `properties`,
-/// `additionalProperties`, `items`, `minimum`, `maximum`, `minLength`,
-/// `maxLength`, `minItems`, `maxItems` and `nullable`.
+/// actually use: `type`, `enum`, `const`, `required`, `properties`,
+/// `additionalProperties`, `minProperties`, `maxProperties`, `items`,
+/// `uniqueItems`, `minimum`, `maximum`, `minLength`, `maxLength`, `minItems`,
+/// `maxItems`, `nullable`, `allOf`, `anyOf`, `oneOf` and local `$ref`
+/// (`#/$defs/...`, `#/definitions/...`, `#`).
 pub fn validate_schema(
   value : @json.Json,
   schema : @json.Json,
 ) -> Array[SchemaIssue] {
   let issues : Array[SchemaIssue] = []
-  validate_at(value, schema, "$", issues)
+  validate_at(value, schema, schema, "$", issues, 0)
   issues
-}
-
-///|
-fn issue(issues : Array[SchemaIssue], path : String, message : String) -> Unit {
-  issues.push({ path, message, })
 }
 
 ///|
 fn validate_at(
   value : @json.Json,
   schema : @json.Json,
+  root : @json.Json,
   path : String,
   issues : Array[SchemaIssue],
+  depth : Int32,
 ) -> Unit {
+  // A schema that points at itself would otherwise recurse forever.
+  if depth > 200 {
+    return
+  }
   let rules = match schema {
     @json.Json::Object(rules) => rules
     _ => return
@@ -90,6 +193,62 @@ fn validate_at(
   }
   if is_null && nullable {
     return
+  }
+  match rules.get("$ref") {
+    Some(@json.Json::String(reference)) =>
+      match resolve_ref(root, reference) {
+        Some(target) =>
+          validate_at(value, target, root, path, issues, depth + 1)
+        None => issue(issues, path, "cannot resolve $ref '\{reference}'")
+      }
+    _ => ()
+  }
+  match rules.get("const") {
+    Some(expected) =>
+      if !expected.equal(value) {
+        issue(issues, path, "value does not match const")
+      }
+    None => ()
+  }
+  match rules.get("allOf") {
+    Some(@json.Json::Array(schemas)) =>
+      for sub in schemas {
+        validate_at(value, sub, root, path, issues, depth + 1)
+      }
+    _ => ()
+  }
+  match rules.get("anyOf") {
+    Some(@json.Json::Array(schemas)) => {
+      let mut matched = false
+      for sub in schemas {
+        let probe : Array[SchemaIssue] = []
+        validate_at(value, sub, root, path, probe, depth + 1)
+        if probe.length() == 0 {
+          matched = true
+          break
+        }
+      }
+      if !matched {
+        issue(issues, path, "value does not match any schema in anyOf")
+      }
+    }
+    _ => ()
+  }
+  match rules.get("oneOf") {
+    Some(@json.Json::Array(schemas)) => {
+      let mut matches = 0
+      for sub in schemas {
+        let probe : Array[SchemaIssue] = []
+        validate_at(value, sub, root, path, probe, depth + 1)
+        if probe.length() == 0 {
+          matches = matches + 1
+        }
+      }
+      if matches != 1 {
+        issue(issues, path, "value must match exactly one schema in oneOf")
+      }
+    }
+    _ => ()
   }
   match rules.get("type") {
     Some(t) => validate_type(value, t, path, issues)
@@ -162,15 +321,65 @@ fn validate_at(
           }
         _ => ()
       }
+      match rules.get("uniqueItems") {
+        Some(@json.Json::True) => {
+          let mut duplicate = false
+          let mut i = 0
+          while i < items.length() && !duplicate {
+            let mut j = i + 1
+            while j < items.length() {
+              if items[i].equal(items[j]) {
+                duplicate = true
+                break
+              }
+              j = j + 1
+            }
+            i = i + 1
+          }
+          if duplicate {
+            issue(issues, path, "array items are not unique")
+          }
+        }
+        _ => ()
+      }
       match rules.get("items") {
         Some(item_schema) =>
           for i in 0..<items.length() {
-            validate_at(items[i], item_schema, path_of_index(path, i), issues)
+            validate_at(
+              items[i],
+              item_schema,
+              root,
+              path_of_index(path, i),
+              issues,
+              depth + 1,
+            )
           }
         None => ()
       }
     }
     @json.Json::Object(fields) => {
+      match rules.get("minProperties") {
+        Some(@json.Json::Number(min, ..)) =>
+          if fields.length().to_double() < min {
+            issue(
+              issues,
+              path,
+              "object has fewer than minProperties \{min} properties",
+            )
+          }
+        _ => ()
+      }
+      match rules.get("maxProperties") {
+        Some(@json.Json::Number(max, ..)) =>
+          if fields.length().to_double() > max {
+            issue(
+              issues,
+              path,
+              "object has more than maxProperties \{max} properties",
+            )
+          }
+        _ => ()
+      }
       match rules.get("required") {
         Some(@json.Json::Array(required)) =>
           for i in 0..<required.length() {
@@ -191,7 +400,14 @@ fn validate_at(
       defined.each(fn(name, sub_schema) {
         match fields.get(name) {
           Some(field) =>
-            validate_at(field, sub_schema, path_of(path, name), issues)
+            validate_at(
+              field,
+              sub_schema,
+              root,
+              path_of(path, name),
+              issues,
+              depth + 1,
+            )
           None => ()
         }
       })
@@ -203,7 +419,14 @@ fn validate_at(
             Some(@json.Json::False) =>
               issue(issues, path, "unknown property '\{name}'")
             Some(sub_schema) =>
-              validate_at(field, sub_schema, path_of(path, name), issues)
+              validate_at(
+                field,
+                sub_schema,
+                root,
+                path_of(path, name),
+                issues,
+                depth + 1,
+              )
             _ => ()
           }
         }

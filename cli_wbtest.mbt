@@ -340,3 +340,20 @@ test "cli: lint --fix keeps an emoji while trimming spaces" {
   assert_eq(run(["lint", "--fix", path]), 0)
   assert_eq(read_text(path), "---\nname: 🚀\n")
 }
+
+///|
+test "cli: check and info accept --format json" {
+  assert_eq(
+    run([
+      "check", "--schema", "examples/server.schema.yaml", "--format", "json", "examples/settings.bad.yaml",
+    ]),
+    1,
+  )
+  assert_eq(
+    run([
+      "check", "--schema", "examples/server.schema.yaml", "--format", "json", "examples/settings.yaml",
+    ]),
+    0,
+  )
+  assert_eq(run(["info", "--format", "json", "examples/deployment.yaml"]), 0)
+}

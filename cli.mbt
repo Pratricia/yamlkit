@@ -4,7 +4,7 @@
 ///|
 /// The version printed by `yamlkit version`.  Kept in step with `moon.mod` by
 /// a test.
-pub let version : String = "0.1.6"
+pub let version : String = "0.1.7"
 
 ///|
 /// The name the tool answers to.
@@ -822,13 +822,15 @@ fn cmd_diff(args : Array[String]) -> Int32 {
 
 ///|
 fn cmd_check(args : Array[String]) -> Int32 {
-  let opts = parse_opts(args, ["--schema"], ["-h", "--help"])
+  let opts = parse_opts(args, ["--schema", "--format"], ["-h", "--help"])
   match opts.problem {
     Some(p) => return fails("check", p)
     None => ()
   }
   if wants_help(opts) {
-    print_out("Usage: yamlkit check --schema <schema.yaml> <file...>")
+    print_out(
+      "Usage: yamlkit check --schema <schema.yaml> [--format text|json] <file...>",
+    )
     return 0
   }
   if opts.has("--schema") == false || opts.positional.length() == 0 {
@@ -845,6 +847,8 @@ fn cmd_check(args : Array[String]) -> Int32 {
   let schema = @yaml.loads(schema_source) catch {
     _ => return fails("check", "cannot parse the schema")
   }
+  let format = if opts.has("--format") { opts.get("--format") } else { "text" }
+  let findings : Array[(String, String, String)] = []
   let mut errors = 0
   for path in files {
     let source = match read_source(path) {
@@ -854,7 +858,7 @@ fn cmd_check(args : Array[String]) -> Int32 {
     // Validate every document: `loads` would quietly check only the first.
     let values = @yaml.loads_all(strip_bom(source)) catch {
       _ => {
-        println("\{path}: cannot parse YAML")
+        findings.push((path, "$", "cannot parse YAML"))
         errors = errors + 1
         continue
       }
@@ -862,13 +866,38 @@ fn cmd_check(args : Array[String]) -> Int32 {
     for i in 0..<values.length() {
       let issues = validate_schema(values[i], schema)
       for issue in issues {
-        if values.length() > 1 {
-          println("\{path}: document[\{i}]: \{issue.path}: \{issue.message}")
+        let shown = if values.length() > 1 {
+          "document[\{i}]: \{issue.path}"
         } else {
-          println("\{path}: \{issue.path}: \{issue.message}")
+          issue.path
         }
+        findings.push((path, shown, issue.message))
       }
       errors = errors + issues.length()
+    }
+  }
+  if format == "json" {
+    let buf = StringBuilder()
+    buf.write_string("[")
+    for i in 0..<findings.length() {
+      if i > 0 {
+        buf.write_string(",")
+      }
+      let (file, path, message) = findings[i]
+      buf.write_string("{\"file\":\"")
+      buf.write_string(json_escape(file))
+      buf.write_string("\",\"path\":\"")
+      buf.write_string(json_escape(path))
+      buf.write_string("\",\"message\":\"")
+      buf.write_string(json_escape(message))
+      buf.write_string("\"}")
+    }
+    buf.write_string("]")
+    print_out(buf.to_string())
+  } else {
+    for finding in findings {
+      let (file, path, message) = finding
+      println("\{file}: \{path}: \{message}")
     }
   }
   if errors == 0 {
@@ -912,13 +941,13 @@ fn cmd_gen(args : Array[String]) -> Int32 {
 
 ///|
 fn cmd_info(args : Array[String]) -> Int32 {
-  let opts = parse_opts(args, [], ["-h", "--help"])
+  let opts = parse_opts(args, ["--format"], ["-h", "--help"])
   match opts.problem {
     Some(p) => return fails("info", p)
     None => ()
   }
   if wants_help(opts) {
-    print_out("Usage: yamlkit info <file...>")
+    print_out("Usage: yamlkit info [--format text|json] <file...>")
     return 0
   }
   if opts.positional.length() == 0 {
@@ -928,6 +957,9 @@ fn cmd_info(args : Array[String]) -> Int32 {
   if files.length() == 0 {
     return fails("info", "no YAML files found")
   }
+  let format = if opts.has("--format") { opts.get("--format") } else { "text" }
+  // file, documents, nodes, mappings, sequences, scalars, depth
+  let rows : Array[(String, Int32, Int32, Int32, Int32, Int32, Int32)] = []
   for path in files {
     let source = match read_source(path) {
       Some(source) => source
@@ -951,9 +983,33 @@ fn cmd_info(args : Array[String]) -> Int32 {
         depth = stats.max_depth
       }
     }
-    println(
-      "\{path}: documents=\{documents.length()} nodes=\{nodes} mappings=\{mappings} sequences=\{sequences} scalars=\{scalars} depth=\{depth}",
+    rows.push(
+      (path, documents.length(), nodes, mappings, sequences, scalars, depth),
     )
+  }
+  if format == "json" {
+    let buf = StringBuilder()
+    buf.write_string("[")
+    for i in 0..<rows.length() {
+      if i > 0 {
+        buf.write_string(",")
+      }
+      let (file, documents, nodes, mappings, sequences, scalars, depth) = rows[i]
+      buf.write_string("{\"file\":\"")
+      buf.write_string(json_escape(file))
+      buf.write_string(
+        "\",\"documents\":\{documents},\"nodes\":\{nodes},\"mappings\":\{mappings},\"sequences\":\{sequences},\"scalars\":\{scalars},\"depth\":\{depth}}",
+      )
+    }
+    buf.write_string("]")
+    print_out(buf.to_string())
+  } else {
+    for row in rows {
+      let (path, documents, nodes, mappings, sequences, scalars, depth) = row
+      println(
+        "\{path}: documents=\{documents} nodes=\{nodes} mappings=\{mappings} sequences=\{sequences} scalars=\{scalars} depth=\{depth}",
+      )
+    }
   }
   0
 }

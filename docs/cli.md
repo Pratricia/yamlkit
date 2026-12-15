@@ -151,13 +151,16 @@ prefixed with the index: `~ [1].kind: "Service" -> "Deployment"`.
 ## check
 
 ```text
-yamlkit check --schema <schema.yaml> <file...>
+yamlkit check --schema <schema.yaml> [--format text|json] <file...>
 ```
 
-Validates documents against a JSON Schema subset: `type`, `enum`, `required`,
-`properties`, `additionalProperties`, `items`, `minimum`, `maximum`,
-`minLength`, `maxLength`, `minItems`, `maxItems`, `nullable`. Findings are
-printed as `file: $path: message`; exit `1` if any.
+Validates documents against a JSON Schema subset: `type`, `enum`, `const`,
+`required`, `properties`, `additionalProperties`, `minProperties`,
+`maxProperties`, `items`, `uniqueItems`, `minimum`, `maximum`, `minLength`,
+`maxLength`, `minItems`, `maxItems`, `nullable`, `allOf`, `anyOf`, `oneOf`
+and local `$ref` (`#/$defs/...`, `#/definitions/...`, `#`). Remote references
+are not fetched. Findings are printed as `file: $path: message`; exit `1` if
+any. `--format json` prints an array of `{"file","path","message"}` objects.
 
 Every document in a stream is validated. With more than one, the line reads
 `file: document[i]: $path: message`.
@@ -176,11 +179,12 @@ Emits MoonBit structs for every mapping shape in the sample, with
 ## info
 
 ```text
-yamlkit info <file...>
+yamlkit info [--format text|json] <file...>
 ```
 
 Prints documents, nodes, mappings, sequences, scalars and the maximum depth
-per file. Useful before deciding whether a file needs splitting.
+per file. Useful before deciding whether a file needs splitting. `--format
+json` prints an array of objects with the same fields.
 
 ## rules
 
