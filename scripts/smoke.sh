@@ -124,6 +124,10 @@ yamlkit fmt --sort "$tmp/comments.yaml" > "$tmp/comments-sorted.yaml" 2>/dev/nul
 # `a` sorts before `z`, so the comment must come first
 head -n 1 "$tmp/comments-sorted.yaml" | grep -q "# about a" || fail "comment did not move with its key"
 
+# machine-readable check and info
+contains '"message"' yamlkit check --schema examples/server.schema.yaml --format json examples/settings.bad.yaml
+contains '"documents":1' yamlkit info --format json examples/deployment.yaml
+
 # gen / info / rules / version
 contains "pub(all) struct Deploy" yamlkit gen --name Deploy examples/deployment.yaml
 contains "documents=1" yamlkit info examples/deployment.yaml

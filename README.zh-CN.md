@@ -1,0 +1,123 @@
+# yamlkit（中文说明）
+
+[![check](https://github.com/Pratricia/yamlkit/actions/workflows/check.yml/badge.svg)](https://github.com/Pratricia/yamlkit/actions/workflows/check.yml)
+
+MoonBit 的 YAML 工具链：lint、格式化、路径查询与编辑、深合并、结构化
+diff、JSON Schema 校验、MoonBit 类型生成，共 12 个子命令 + 一套库 API。
+
+English README: [README.md](README.md) · 验收对照：[docs/acceptance.md](docs/acceptance.md)
+
+## 为什么做
+
+MoonBit 已经有 8 个 YAML 解析器，但 mooncakes 上没有已发布的 YAML 工具
+链：解析器只解决“读得懂”，检查、格式化、改值、合并、比对、校验仍要每个
+项目自己写胶水。
+
+yamlkit 不写第 9 个解析器，而是构建在 `moonbitstack/moonyaml` 的 Node 树
+（保留注释、锚点、标签）与 `moonbit-community/yaml` 的标记事件流（带行列
+号）之上。仓库 README 的 “Ecosystem audit” 一节列出了生态里所有 YAML CLI
+（转换器、demo、单领域检查器）以及它们各自覆盖的范围。
+
+## 状态
+
+- 86 个测试（85 个单元/CLI + 1 个 README doctest），全部通过
+- `moon check --deny-warn`、`moon fmt` 干净
+- GitHub Actions：Linux / macOS / Windows + native 二进制安装运行
+- mooncakes.io：`Pratricia/yamlkit@0.1.7`
+
+## 安装
+
+```bash
+# 作为库
+moon add Pratricia/yamlkit
+
+# 作为命令（需要原生 C 工具链：Windows 用 MSVC，其它平台 gcc/clang）
+moon install Pratricia/yamlkit/cmd/yamlkit
+yamlkit --help
+```
+
+没有 C 工具链时，用 wasm 目标运行：
+
+```bash
+moon build --target wasm
+moonrun _build/wasm/debug/build/cmd/yamlkit/yamlkit.wasm -- --help
+```
+
+## 子命令
+
+| 命令 | 作用 |
+|---|---|
+| `lint` | 15 条规则 + 严重级别 + `yamlkit.yml`；text/JSON/SARIF；`--fix` 安全修复 |
+| `fmt` | 缩进/布局/引号/键排序，保留注释，幂等；`--check` 可进 CI |
+| `get` / `set` / `unset` | 路径读写：key、`[n]`、引号 key、`*` 通配、`$`；`--document N` 选择多文档 |
+| `merge` | 深合并；数组可 `--append-arrays` |
+| `diff` | 结构化差异，text / JSON；多文档按位置比较 |
+| `check` | JSON Schema 子集校验（含 `$ref`、`allOf`/`anyOf`/`oneOf`、`uniqueItems` 等）；`--format json` |
+| `gen` | 从样例推断 MoonBit struct（带 `@json.ToJson/FromJson`） |
+| `info` | 文档数、节点数、映射/序列/标量、最大深度；`--format json` |
+| `rules` / `version` | 规则列表 / 版本 |
+
+`lint`、`fmt`、`check`、`info` 接受目录参数，递归处理 `*.yaml` / `*.yml`
+（跳过 `.git`、`_build`、`.mooncakes`、`node_modules`）。
+
+## 快速上手
+
+```bash
+# 1. 检查
+moon run cmd/yamlkit --target wasm -- lint examples/messy.yaml
+# → examples/messy.yaml:9:13: [warning] octal-like: plain '0755' ...
+#   examples/messy.yaml:20:18: [warning] truthy: plain 'yes' ...
+
+# 2. 安全修复（只修不改变语义的项）
+moon run cmd/yamlkit --target wasm -- lint --fix examples/messy.yaml
+
+# 3. 格式化并排序
+moon run cmd/yamlkit --target wasm -- fmt --sort examples/unsorted.yaml
+
+# 4. 读取与修改
+moon run cmd/yamlkit --target wasm -- get server.tls examples/base.yaml
+moon run cmd/yamlkit --target wasm -- set server.port 9090 examples/base.yaml
+
+# 5. 合并与审阅
+moon run cmd/yamlkit --target wasm -- merge examples/base.yaml examples/overlay.yaml
+moon run cmd/yamlkit --target wasm -- diff examples/base.yaml examples/overlay.yaml
+
+# 6. 多文档：只改第 2 篇，其余保留
+moon run cmd/yamlkit --target wasm -- get kind --document 1 examples/stream.yaml
+
+# 7. Schema 校验
+moon run cmd/yamlkit --target wasm -- check --schema examples/server.schema.yaml examples/settings.bad.yaml
+
+# 8. 生成 MoonBit 类型
+moon run cmd/yamlkit --target wasm -- gen --name Deploy examples/deployment.yaml
+```
+
+退出码：`0` 干净/成功，`1` 有发现或差异，`2` 用法或 I/O 错误。
+
+## 验收对照
+
+| 标准 | 证据 |
+|---|---|
+| MoonBit 为主 | 全部实现为 MoonBit |
+| 仓库公开、提交可追踪 | 公开仓库，持续提交，`v0.1.0` … `v0.1.7` |
+| 可运行 | README、`examples/`、`scripts/smoke.sh`、86 个测试、三系统 CI |
+| 工作有效 | 新项目，非重复/拆分；同类项目对照见英文 README |
+| 开源合规 | Apache-2.0；依赖许可证见 [THIRD_PARTY.md](THIRD_PARTY.md) |
+| AI 可解释 | README `#proposal` 的 AI disclosure；`docs/design.md` 说明分层、契约与边界 |
+
+更细的证据和复现命令见 [docs/acceptance.md](docs/acceptance.md)。
+
+## 文档
+
+- [README.md](README.md) — 英文完整说明与 `#proposal`
+- [docs/rules.md](docs/rules.md) — 每条 lint 规则
+- [docs/cli.md](docs/cli.md) — 每个子命令与参数
+- [docs/design.md](docs/design.md) — 分层、数据流、契约、边界
+- [docs/acceptance.md](docs/acceptance.md) — 验收对照
+- [THIRD_PARTY.md](THIRD_PARTY.md) — 依赖许可证与使用方式
+- [CHANGELOG.md](CHANGELOG.md) — 版本记录
+
+## 许可证
+
+Apache-2.0。依赖：`moonbitstack/moonyaml`（Apache-2.0）、
+`moonbit-community/yaml`（MIT）、`moonbitlang/x`（Apache-2.0）。

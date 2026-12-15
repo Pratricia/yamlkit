@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.7 — 2026-12-15
+
+- **Schema check grew the keywords configuration files actually reach for:**
+  `const`, `allOf`, `anyOf`, `oneOf`, `uniqueItems`, `minProperties`,
+  `maxProperties`, and local `$ref` (`#/$defs/...`, `#/definitions/...`, `#`)
+  with JSON-pointer escaping and a recursion guard. Remote references are not
+  fetched.
+- `check --format json` emits `{"file","path","message"}` objects;
+  `info --format json` emits the shape statistics for scripts.
+- Acceptance material for reviewers: `docs/acceptance.md` maps every
+  acceptance criterion to evidence and commands; `THIRD_PARTY.md` records the
+  three dependency licences and how each is used; `README.zh-CN.md` is a
+  Chinese overview and quick start.
+- `examples/embed/` is a MoonBit package that uses the library API
+  (lint, path read, path edit, schema check, format) and runs with
+  `moon run examples/embed`.
+- `examples/stream.yaml` is a two-document sample for the multi-document
+  commands.
+- 86 tests (up from 81), including the new schema keywords, recursive refs
+  and the JSON output flags.
+
 ## 0.1.6 — 2026-12-11
 
 - Removed the astral "protection" layer added in 0.1.5. It was not necessary:

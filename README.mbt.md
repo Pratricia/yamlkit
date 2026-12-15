@@ -5,16 +5,18 @@
 A YAML toolkit for MoonBit: lint, format, query, edit, merge, diff, schema
 check and code generation, behind one small CLI and one small library.
 
+中文说明：[README.zh-CN.md](README.zh-CN.md) · 验收对照：[docs/acceptance.md](docs/acceptance.md)
+
 MoonBit already has eight YAML parsers. It has almost no YAML **tooling**.
 `yamlkit` is the tooling: it stands on the two best parsers instead of writing
 a ninth one.
 
 ## Status
 
-- 80 unit tests and one README doctest, all passing
+- 85 unit tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
-- published on mooncakes.io as `Pratricia/yamlkit@0.1.6`
+- published on mooncakes.io as `Pratricia/yamlkit@0.1.7`
 
 ## Why another YAML project
 
@@ -101,9 +103,9 @@ moon run cmd/yamlkit --target wasm -- --help
 | `unset` | remove a value at a path; an emptied mapping stays `{}` |
 | `merge` | deep-merge single-document files; later files win |
 | `diff` | structural changes, by document when the files hold streams |
-| `check` | validate every document against a JSON Schema subset |
+| `check` | validate every document against a JSON Schema subset (text or JSON) |
 | `gen` | generate MoonBit structs from a sample document; `--document N` |
-| `info` | shape statistics: documents, nodes, depth |
+| `info` | shape statistics: documents, nodes, depth (text or JSON) |
 | `rules` | list the lint rules |
 | `version` | print the version |
 
@@ -278,8 +280,11 @@ before and after values, ready to feed to another tool.
 ### Schema check
 
 The supported subset is what configuration files use: `type`, `enum`,
-`required`, `properties`, `additionalProperties`, `items`, `minimum`,
-`maximum`, `minLength`, `maxLength`, `minItems`, `maxItems` and `nullable`.
+`const`, `required`, `properties`, `additionalProperties`, `minProperties`,
+`maxProperties`, `items`, `uniqueItems`, `minimum`, `maximum`, `minLength`,
+`maxLength`, `minItems`, `maxItems`, `nullable`, `allOf`, `anyOf`, `oneOf`
+and local `$ref` (`#/$defs/...`, `#/definitions/...`, `#`). `--format json`
+prints the findings as objects for another tool to consume.
 
 `moon run cmd/yamlkit -- check --schema examples/server.schema.yaml examples/settings.bad.yaml`:
 
@@ -472,6 +477,9 @@ yamlkit/
   docs/rules.md      one section per lint rule
   docs/cli.md        every flag
   docs/design.md     layers, data flow, contracts, limits
+  docs/acceptance.md how each acceptance criterion is evidenced
+  THIRD_PARTY.md     dependency licences and how they are used
+  README.zh-CN.md    Chinese overview and quick start
   scripts/           README sync and end-to-end smoke test
 ```
 
@@ -573,7 +581,7 @@ features.
 
 ### Verification
 
-- `moon check --deny-warn`, `moon fmt` clean; 80 tests plus a README doctest, 81 in total.
+- `moon check --deny-warn`, `moon fmt` clean; 85 tests plus a README doctest, 86 in total.
 - `examples/` are exercised by the CI smoke test: lint, `--fix`, format
   idempotency, get/set/merge/diff/check/gen.
 - CI runs on Linux, macOS and Windows, plus a native binary job.
@@ -593,7 +601,7 @@ published APIs, with licences recorded below.
 |---|---|
 | 01 MoonBit-first | every line of implementation is MoonBit; no wrappers around another language's binary |
 | 02 public repo, steady commits | <https://github.com/Pratricia/yamlkit> |
-| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 81 tests, CI |
+| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 86 tests, CI |
 | 04 substantial addition | new published toolkit; the three existing YAML CLIs convert, demo or check one domain (table above) |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
 | 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md` and `#proposal` above |
