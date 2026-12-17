@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.1.8 — 2026-12-17
+
+Following a comparison with mature YAML tools in other languages (yamllint,
+yamlfmt, gofmt, prettier, yq, yaml-language-server; written up in
+`docs/comparison.md`):
+
+- **Two more yamllint-style lint rules**: `empty-lines` (more than two
+  consecutive blank lines, or a blank line at the start or end of the file)
+  and `hyphens` (more than one space after `-` in a block sequence). Both skip
+  block scalars, because blank lines and leading spaces inside `|`/`>` are
+  data.
+- **`lint --format github`** prints one GitHub Actions workflow annotation per
+  finding (`::warning file=...,line=...,col=...::[rule] message`) with
+  workflow-command escaping for `%`, `\r`, `\n` and property separators.
+- **`lint --list-files`** prints the files that file and directory arguments
+  expand to and exits `0`, without parsing them.
+- **`fmt --diff` / `-d`** prints a standard unified diff (three lines of
+  context, `--- a/path` / `+++ b/path`, `\ No newline at end of file` where
+  needed). **`fmt --list-different` / `-l`** prints only the paths that would
+  change. `--check`, `--diff` and `-l` are read-only and exit `1` when
+  something differs.
+- **One `yamlkit.yml` configures both `lint` and `fmt`.** `lint` and `fmt`
+  discover `yamlkit.yml` in the working directory when `--config` is not
+  passed. `format:` accepts `indent`, `layout`, `quotes` and `sort`; explicit
+  flags override the file, and `fmt --no-sort` turns off `format.sort: true`.
+- `docs/comparison.md` records the tool comparison and what was adopted from
+  each; `docs/rules.md`, `docs/cli.md`, `docs/design.md` and `scripts/smoke.sh`
+  cover the new rules, flags, renderer and config precedence.
+- 96 tests (up from 86), including blank-line edge cases inside and outside
+  block scalars, hyphen spacing, unified-diff context/insertion/deletion and
+  missing-newline output, format config and `--no-sort`, and CLI checks for
+  `--diff`, `-l`, `--config`, `--format github` and `--list-files`.
+
 ## 0.1.7 — 2026-12-15
 
 - **Schema check grew the keywords configuration files actually reach for:**

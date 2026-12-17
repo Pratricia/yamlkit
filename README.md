@@ -5,7 +5,7 @@
 A YAML toolkit for MoonBit: lint, format, query, edit, merge, diff, schema
 check and code generation, behind one small CLI and one small library.
 
-中文说明：[README.zh-CN.md](README.zh-CN.md) · 验收对照：[docs/acceptance.md](docs/acceptance.md)
+中文说明：[README.zh-CN.md](README.zh-CN.md) · 验收对照：[docs/acceptance.md](docs/acceptance.md) · 成熟工具对标：[docs/comparison.md](docs/comparison.md)
 
 MoonBit already has eight YAML parsers. It has almost no YAML **tooling**.
 `yamlkit` is the tooling: it stands on the two best parsers instead of writing
@@ -13,10 +13,10 @@ a ninth one.
 
 ## Status
 
-- 85 unit tests and one README doctest, all passing
+- 95 unit/CLI tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
-- published on mooncakes.io as `Pratricia/yamlkit@0.1.7`
+- published on mooncakes.io as `Pratricia/yamlkit@0.1.8`
 
 ## Why another YAML project
 
@@ -96,8 +96,8 @@ moon run cmd/yamlkit --target wasm -- --help
 
 | Command | What it does |
 |---|---|
-| `lint` | 15 rules over the text and the event stream; `--fix` repairs the safe ones |
-| `fmt` | normalise layout, quoting and key order, **keeping comments** |
+| `lint` | 17 rules over the text and the event stream; `--fix` repairs the safe ones |
+| `fmt` | normalise layout, quoting and key order, **keeping comments**; `--diff` / `-l` dry runs |
 | `get` | read the value at a path, as YAML, JSON or raw text; `--document N` |
 | `set` | write the value at a path, creating what is missing; `--document N` |
 | `unset` | remove a value at a path; an emptied mapping stays `{}` |
@@ -138,8 +138,10 @@ examples/messy.yaml:20:18: [warning] truthy: plain 'yes' is a boolean in YAML 1.
 examples/messy.yaml:22:18: [warning] truthy: plain 'no' is a boolean in YAML 1.1 and a string in 1.2; quote it to be unambiguous
 ```
 
-`--format json` and `--format sarif` emit the same findings for editors and
-code scanning. `--min-severity error`, `-q` and `--strict` narrow the set.
+`--format json`, `--format sarif` and `--format github` emit the same findings
+for editors, code scanning and Actions annotations. `--list-files` prints the
+files a path or directory expands to without linting them. `--min-severity
+error`, `-q` and `--strict` narrow the set.
 
 ### Lint `--fix`
 
@@ -175,8 +177,11 @@ c:
 
 `--indent 4`, `--layout block|flow|auto` and `--quotes minimal|single|double`
 change the profile. Formatting is idempotent — a test formats twice and
-compares. `--check` exits `1` if a file would change, which is what CI wants;
-`-w` rewrites in place.
+compares. `--check` prints files that would change and exits `1`;
+`--diff` / `-d` prints a unified diff with three lines of context;
+`--list-different` / `-l` prints only the paths. All three are read-only and
+exit `1` when something differs, so CI can pick the output it wants. `-w`
+rewrites in place.
 
 Standalone comments are reattached to the node they sit above before the
 rewrite, so they survive and move with their key when `--sort` is used. A `#`
@@ -326,6 +331,8 @@ examples/deployment.yaml: documents=1 nodes=52 mappings=13 sequences=3 scalars=3
 | `octal-like` | warning | `0755` is octal in YAML 1.1 |
 | `sexagesimal` | info | `1:30` is base 60 in YAML 1.1 |
 | `comment-spacing` | warning | a comment starts with `#` and no space |
+| `empty-lines` | warning | more than two blank lines in a row, or blank lines at the start or end |
+| `hyphens` | warning | a block sequence entry has more than one space after `-` |
 | `multi-document` | info | the stream holds more than one document |
 | `parse-error` | error | the document does not parse |
 
@@ -335,7 +342,8 @@ line with spaces on purpose. Documented one by one in
 
 ## Configuration
 
-`yamlkit.yml` is itself YAML, which is a fair test of the tool:
+`yamlkit.yml` is itself YAML, which is a fair test of the tool, and one file
+configures both `lint` and `fmt`:
 
 ```yaml
 max-line-length: 100
@@ -343,10 +351,19 @@ rules:
   key-order: off
   truthy: error
   sexagesimal: off
+format:
+  indent: 2
+  layout: auto
+  quotes: minimal
+  sort: true
 ```
 
-Pass it with `--config yamlkit.yml`. A rule is set to `off`, `info`,
-`warning` or `error`; `true` leaves the default and `false` silences it.
+`lint` and `fmt` read `yamlkit.yml` from the working directory automatically
+when it exists; `--config FILE` selects another file. A rule is set to `off`,
+`info`, `warning` or `error`; `true` leaves the default and `false` silences
+it. `format` keys mirror the `fmt` flags (`indent`, `layout`, `quotes`,
+`sort`), and command-line flags override the file — `--no-sort` turns off
+`format.sort: true` for one run.
 
 ## In CI
 
@@ -459,8 +476,9 @@ I/O, so `lint` and `diff` drop into a pipeline without a wrapper.
 
 ```text
 yamlkit/
-  cli.mbt            argument parsing, subcommands, exit codes
+  cli.mbt            argument parsing, subcommands, config file, exit codes
   diagnostic.mbt     severity, text/JSON/SARIF rendering
+  unidiff.mbt        unified diff for `fmt --diff`
   lint.mbt           rules, event-stream walker, fixer
   format.mbt         normalising formatter
   comment.mbt        reattaches standalone comments to their nodes
@@ -477,6 +495,7 @@ yamlkit/
   docs/rules.md      one section per lint rule
   docs/cli.md        every flag
   docs/design.md     layers, data flow, contracts, limits
+  docs/comparison.md what mature YAML tools do and what yamlkit adopted
   docs/acceptance.md how each acceptance criterion is evidenced
   THIRD_PARTY.md     dependency licences and how they are used
   README.zh-CN.md    Chinese overview and quick start
@@ -496,7 +515,8 @@ parsing (including quoted keys and wildcards), every mutation, merge
 semantics, diff operations (including document positions), formatting
 (including a double-format idempotency check and key ordering), comment
 reattachment, multi-document editing, directory expansion, schema validation,
-code generation and the renderers.
+code generation, unified diff (context, insertion, deletion, missing final
+newline), format configuration, GitHub annotations and the renderers.
 
 A second group drives the CLI itself — `run` with real argument arrays — and
 asserts the exit codes (`0` clean, `1` findings/difference, `2` misuse) and the
@@ -533,11 +553,12 @@ YAML toolkit.
 
 What only `yamlkit` does in this ecosystem:
 
-- lint with 15 rules, severities, a YAML configuration file, SARIF output and
-  a conservative `--fix`
+- lint with 17 rules, severities, a YAML configuration file, text/JSON/SARIF/
+  GitHub output, `--list-files` and a conservative `--fix`
 - format with indent / layout / quoting / key-sort profiles, `--check`,
-  idempotency, and standalone comments reattached — the underlying parser
-  drops comments the formatter still has to keep
+  `--diff` and `--list-different`, idempotency, and standalone comments
+  reattached — the underlying parser drops comments the formatter still has
+  to keep
 - path query and edit that preserve every other document in a multi-document
   stream, plus structural diff by document position
 - schema validation and MoonBit type generation in the same binary
@@ -568,20 +589,23 @@ a toolkit, which is the split those projects chose not to make.
 
 ### Scope
 
-In: 15 lint rules with text/JSON/SARIF output and `--fix`; formatting with
-indent/layout/quoting/key-sort profiles; a comment reattachment pass so
-standalone comments survive rewrites and move with sorted keys; path-based get,
-set, unset with wildcards and `--document`; whole-stream editing that never
-drops a document; deep merge; structural diff (text and JSON, by document);
-schema check over a practical JSON Schema subset; MoonBit code generation;
-shape statistics; a test suite and CI on three operating systems.
+In: 17 lint rules with text/JSON/SARIF/GitHub output, `--list-files` and
+`--fix`; formatting with indent/layout/quoting/key-sort profiles plus
+`--check`, `--diff` and `--list-different` read-only modes; shared `yamlkit.yml`
+configuration with auto-discovery and CLI override; a comment reattachment
+pass so standalone comments survive rewrites and move with sorted keys;
+path-based get, set, unset with wildcards and `--document`; whole-stream
+editing that never drops a document; deep merge; structural diff (text and
+JSON, by document); schema check over a practical JSON Schema subset; MoonBit
+code generation; shape statistics; a test suite and CI on three operating
+systems.
 
 Out: a new YAML parser, a language server, full JSON Schema, YAML 1.1-only
 features.
 
 ### Verification
 
-- `moon check --deny-warn`, `moon fmt` clean; 85 tests plus a README doctest, 86 in total.
+- `moon check --deny-warn`, `moon fmt` clean; 95 tests plus a README doctest, 96 in total.
 - `examples/` are exercised by the CI smoke test: lint, `--fix`, format
   idempotency, get/set/merge/diff/check/gen.
 - CI runs on Linux, macOS and Windows, plus a native binary job.
@@ -601,10 +625,10 @@ published APIs, with licences recorded below.
 |---|---|
 | 01 MoonBit-first | every line of implementation is MoonBit; no wrappers around another language's binary |
 | 02 public repo, steady commits | <https://github.com/Pratricia/yamlkit> |
-| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 86 tests, CI |
+| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 96 tests, CI |
 | 04 substantial addition | new published toolkit; the three existing YAML CLIs convert, demo or check one domain (table above) |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
-| 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md` and `#proposal` above |
+| 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md`, `docs/comparison.md` and `#proposal` above |
 
 ## License
 
