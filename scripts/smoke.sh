@@ -146,6 +146,24 @@ printf -- '---\nlist:\n  -  one\n\n' > "$tmp/rules.yaml"
 contains "hyphens" yamlkit lint "$tmp/rules.yaml"
 contains "empty-lines" yamlkit lint "$tmp/rules.yaml"
 
+# per-rule options and non-printable characters
+printf 'rules:\n  hyphens:\n    max-spaces-after: 2\n' > "$tmp/hyphens.yml"
+printf -- '---\nlist:\n  -  one\n' > "$tmp/hyphens-ok.yaml"
+expect 0 yamlkit lint --config "$tmp/hyphens.yml" "$tmp/hyphens-ok.yaml"
+printf -- '---\nkey: val\001ue\n' > "$tmp/ctrl.yaml"
+contains "non-printable" yamlkit lint "$tmp/ctrl.yaml"
+printf 'format:\n  sort: maybe\n' > "$tmp/bad-config.yml"
+expect 2 yamlkit fmt --config "$tmp/bad-config.yml" examples/unsorted.yaml
+expect 2 yamlkit lint --config "$tmp/bad-config.yml" examples/messy.yaml
+
+# a symlink is never rewritten in place, and directory walks skip links
+printf -- '---\nb: 2\na: 1\n' > "$tmp/symlink-target.yaml"
+if ln -s symlink-target.yaml "$tmp/symlink-link.yaml" 2>/dev/null &&
+   [ -L "$tmp/symlink-link.yaml" ]; then
+  expect 2 yamlkit fmt -w --sort "$tmp/symlink-link.yaml"
+  grep -qx 'b: 2' "$tmp/symlink-target.yaml" || fail "fmt followed a symlink"
+fi
+
 # machine-readable check and info
 contains '"message"' yamlkit check --schema examples/server.schema.yaml --format json examples/settings.bad.yaml
 contains '"documents":1' yamlkit info --format json examples/deployment.yaml

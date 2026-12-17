@@ -54,10 +54,21 @@ fn collect_yaml(path : String, out : Array[String]) -> Unit {
     } else {
       path + "/" + name
     }
-    if is_directory(full) {
-      collect_yaml(full, out)
-    } else if ends_with(name, ".yaml") || ends_with(name, ".yml") {
-      out.push(full)
+    // Do not follow symbolic links while walking a directory: a link can
+    // point outside the tree or loop forever.  Explicitly named arguments are
+    // still honoured, and `write_source` refuses to rewrite a link.
+    let kind = @fs.kind(full, follow_symlink=false) catch {
+      _ => @fs.FileKind::Unknown
+    }
+    match kind {
+      @fs.FileKind::SymLink => continue
+      @fs.FileKind::Directory => collect_yaml(full, out)
+      _ =>
+        if is_directory(full) {
+          collect_yaml(full, out)
+        } else if ends_with(name, ".yaml") || ends_with(name, ".yml") {
+          out.push(full)
+        }
     }
   }
 }
@@ -118,6 +129,31 @@ fn read_source(path : String) -> String? {
 
 ///|
 fn write_source(path : String, text : String) -> Bool {
+  // An in-place write follows the path it was given.  Following a symlink
+  // would let a link in a checkout redirect the rewrite to another file (the
+  // same class of issue yq fixed for --inplace), and opening a device or pipe
+  // is never what a YAML formatter should do.  Only regular files are written.
+  let kind = @fs.kind(path, follow_symlink=false) catch {
+    _ => @fs.FileKind::Unknown
+  }
+  match kind {
+    @fs.FileKind::SymLink => {
+      eprintln("\{program_name}: refusing to write through a symlink: \{path}")
+      return false
+    }
+    @fs.FileKind::Directory
+    | @fs.FileKind::Socket
+    | @fs.FileKind::Pipe
+    | @fs.FileKind::BlockDevice
+    | @fs.FileKind::CharDevice
+    | @fs.FileKind::Console => {
+      eprintln(
+        "\{program_name}: refusing to write to a non-regular file: \{path}",
+      )
+      return false
+    }
+    _ => ()
+  }
   try {
     @fs.write_string_to_file(path, text)
     true
@@ -229,6 +265,58 @@ fn wants_help(opts : Opts) -> Bool {
 }
 
 ///|
+fn apply_rule_config(
+  config : LintConfig,
+  name : String,
+  value : @json.Json,
+) -> Unit {
+  match value {
+    @json.Json::String(severity) =>
+      config.rules[name] = Severity::from_string(severity)
+    @json.Json::False => config.rules[name] = Off
+    @json.Json::True => ()
+    @json.Json::Object(options) => {
+      match options.get("level") {
+        Some(@json.Json::String(severity)) =>
+          config.rules[name] = Severity::from_string(severity)
+        Some(@json.Json::False) => config.rules[name] = Off
+        _ => ()
+      }
+      if name == "line-length" {
+        match options.get("max") {
+          Some(@json.Json::Number(n, ..)) => config.max_line_length = n.to_int()
+          _ => ()
+        }
+      }
+      if name == "empty-lines" {
+        match options.get("max") {
+          Some(@json.Json::Number(n, ..)) => config.empty_lines_max = n.to_int()
+          _ => ()
+        }
+        match options.get("max-start") {
+          Some(@json.Json::Number(n, ..)) =>
+            config.empty_lines_max_start = n.to_int()
+          _ => ()
+        }
+        match options.get("max-end") {
+          Some(@json.Json::Number(n, ..)) =>
+            config.empty_lines_max_end = n.to_int()
+          _ => ()
+        }
+      }
+      if name == "hyphens" {
+        match options.get("max-spaces-after") {
+          Some(@json.Json::Number(n, ..)) =>
+            config.hyphens_max_spaces = n.to_int()
+          _ => ()
+        }
+      }
+    }
+    _ => ()
+  }
+}
+
+///|
 /// Read `rules:` and `max-line-length:` from a YAML configuration file.
 pub fn config_from_yaml(text : String) -> LintConfig {
   let config = LintConfig::new()
@@ -244,13 +332,7 @@ pub fn config_from_yaml(text : String) -> LintConfig {
           let entries = rules.to_array()
           for entry in entries {
             let (name, value) = entry
-            match value {
-              @json.Json::String(severity) =>
-                config.rules[name] = Severity::from_string(severity)
-              @json.Json::False => config.rules[name] = Off
-              @json.Json::True => ()
-              _ => ()
-            }
+            apply_rule_config(config, name, value)
           }
         }
         _ => ()
@@ -259,6 +341,60 @@ pub fn config_from_yaml(text : String) -> LintConfig {
     _ => ()
   }
   config
+}
+
+///|
+/// Check a `yamlkit.yml` before using it.  Configuration mistakes used to be
+/// ignored silently (a typo in `rules:` or `format:` just did nothing); a
+/// lint or fmt run now fails with exit 2 and names the bad field instead.
+pub fn config_error(text : String) -> String? {
+  if text.trim().length() == 0 {
+    return None
+  }
+  let value = @yaml.loads(text) catch {
+    _ => return Some("config is not valid YAML")
+  }
+  match value {
+    @json.Json::Null => None
+    @json.Json::Object(fields) => {
+      match fields.get("max-line-length") {
+        Some(@json.Json::Number(_, ..)) | None => ()
+        _ => return Some("max-line-length must be a number")
+      }
+      match fields.get("rules") {
+        Some(@json.Json::Object(_)) | Some(@json.Json::Null) | None => ()
+        _ => return Some("rules must be a mapping")
+      }
+      match fields.get("format") {
+        Some(@json.Json::Object(format)) => {
+          match format.get("indent") {
+            Some(@json.Json::Number(_, ..)) | Some(@json.Json::Null) | None =>
+              ()
+            _ => return Some("format.indent must be a number")
+          }
+          match format.get("layout") {
+            Some(@json.Json::String(_)) | Some(@json.Json::Null) | None => ()
+            _ => return Some("format.layout must be a string")
+          }
+          match format.get("quotes") {
+            Some(@json.Json::String(_)) | Some(@json.Json::Null) | None => ()
+            _ => return Some("format.quotes must be a string")
+          }
+          match format.get("sort") {
+            Some(@json.Json::True)
+            | Some(@json.Json::False)
+            | Some(@json.Json::Null)
+            | None => ()
+            _ => return Some("format.sort must be a boolean")
+          }
+        }
+        Some(@json.Json::Null) | None => ()
+        _ => return Some("format must be a mapping")
+      }
+      None
+    }
+    _ => Some("config must be a mapping")
+  }
 }
 
 ///|
@@ -313,7 +449,9 @@ pub fn format_options_from_yaml(text : String) -> FormatOptions {
 /// `yamlkit.yml` in the working directory when it exists.  `None` means no
 /// config file was named or found.
 fn config_path(opts : Opts) -> String? {
-  if opts.has("--config") {
+  if opts.has("--no-config") {
+    None
+  } else if opts.has("--config") {
     Some(opts.get("--config"))
   } else if @fs.path_exists("yamlkit.yml") {
     Some("yamlkit.yml")
@@ -327,7 +465,14 @@ fn load_config(opts : Opts) -> LintConfig? {
   match config_path(opts) {
     Some(path) =>
       match read_source(path) {
-        Some(text) => Some(config_from_yaml(text))
+        Some(text) =>
+          match config_error(text) {
+            Some(message) => {
+              eprintln("\{program_name}: \{path}: \{message}")
+              None
+            }
+            None => Some(config_from_yaml(text))
+          }
         None => None
       }
     None => Some(LintConfig::new())
@@ -377,7 +522,10 @@ fn cmd_lint(args : Array[String]) -> Int32 {
   let opts = parse_opts(
     args,
     ["--config", "--format", "--max-severity", "--min-severity"],
-    ["-q", "--quiet", "--strict", "--fix", "--list-files", "-h", "--help"],
+    [
+      "-q", "--quiet", "--strict", "--fix", "--list-files", "--no-config", "-h",
+      "--help",
+    ],
   )
   match opts.problem {
     Some(p) => return fails("lint", p)
@@ -385,7 +533,7 @@ fn cmd_lint(args : Array[String]) -> Int32 {
   }
   if wants_help(opts) {
     print_out(
-      "Usage: yamlkit lint [--config FILE] [--format text|json|sarif|github] [--min-severity LEVEL] [--fix] [--list-files] [-q] FILE...",
+      "Usage: yamlkit lint [--config FILE] [--no-config] [--format text|json|sarif|github] [--min-severity LEVEL] [--fix] [--list-files] [-q] FILE...",
     )
     return 0
   }
@@ -481,7 +629,7 @@ fn cmd_fmt(args : Array[String]) -> Int32 {
     ["--indent", "--layout", "--quotes", "--config"],
     [
       "--sort", "--no-sort", "--check", "-d", "--diff", "-l", "--list-different",
-      "-w", "--write", "-h", "--help",
+      "--no-config", "-w", "--write", "-h", "--help",
     ],
   )
   match opts.problem {
@@ -490,7 +638,7 @@ fn cmd_fmt(args : Array[String]) -> Int32 {
   }
   if wants_help(opts) {
     print_out(
-      "Usage: yamlkit fmt [--indent N] [--layout block|flow|auto] [--quotes minimal|single|double] [--sort|--no-sort] [--config FILE] [--check] [--diff|-d] [--list-different|-l] [-w|--write] FILE...",
+      "Usage: yamlkit fmt [--indent N] [--layout block|flow|auto] [--quotes minimal|single|double] [--sort|--no-sort] [--config FILE] [--no-config] [--check] [--diff|-d] [--list-different|-l] [-w|--write] FILE...",
     )
     return 0
   }
@@ -504,7 +652,14 @@ fn cmd_fmt(args : Array[String]) -> Int32 {
   let configured = match config_path(opts) {
     Some(path) =>
       match read_source(path) {
-        Some(text) => Some(format_options_from_yaml(text))
+        Some(text) =>
+          match config_error(text) {
+            Some(message) => {
+              eprintln("\{program_name}: \{path}: \{message}")
+              None
+            }
+            None => Some(format_options_from_yaml(text))
+          }
         None => None
       }
     None => Some(FormatOptions::new())

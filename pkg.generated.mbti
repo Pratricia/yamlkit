@@ -11,6 +11,8 @@ pub fn attach_comments(String, Array[@moonyaml.Node]) -> Array[@moonyaml.Node]
 
 pub fn compare_text(StringView, StringView) -> Int32
 
+pub fn config_error(String) -> String?
+
 pub fn config_from_yaml(String) -> LintConfig
 
 pub fn count_by_rule(Array[Diagnostic]) -> Array[(String, Int32)]
@@ -137,6 +139,10 @@ pub(all) struct GeneratedStruct {
 pub(all) struct LintConfig {
   rules : Map[String, Severity]
   mut max_line_length : Int32
+  mut empty_lines_max : Int32
+  mut empty_lines_max_start : Int32
+  mut empty_lines_max_end : Int32
+  mut hyphens_max_spaces : Int32
 }
 pub fn LintConfig::keep(Self, Severity) -> Unit
 pub fn LintConfig::new() -> Self

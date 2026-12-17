@@ -75,7 +75,7 @@ than hidden.
 | `stream.mbt` | parse/emit/replace documents in a multi-document stream | `moonyaml` |
 | `schema.mbt` | JSON Schema subset over `@json.Json` | core `json` |
 | `gen.mbt` | MoonBit struct inference from a sample tree | `moonyaml` |
-| `cli.mbt` | argument parsing, subcommands, `yamlkit.yml` lint and format options, output renderers (text/JSON/SARIF/GitHub), exit codes | all of the above |
+| `cli.mbt` | argument parsing, subcommands, `yamlkit.yml` parsing and validation, output renderers (text/JSON/SARIF/GitHub), symlink-safe writes, exit codes | all of the above |
 | `cmd/yamlkit/main.mbt` | `@env.args()` → `run` → `@env.exit` | `cli.mbt` |
 
 The executable holds no logic. Every command is a function of
@@ -207,24 +207,52 @@ into CI logs and patches.
 
 ### Configuration precedence
 
-`lint` and `fmt` call `config_path`: `--config FILE` wins; otherwise
-`yamlkit.yml` is used if it exists in the working directory; otherwise
-defaults apply. An explicit missing `--config` is exit `2`, while an absent
-auto-discovered file is not an error. For `fmt`, flags override the file one
-field at a time, and `--no-sort` exists so `format.sort: true` can be turned
-off for one invocation.
+`lint` and `fmt` call `config_path`: `--no-config` turns configuration off;
+otherwise `--config FILE` wins; otherwise `yamlkit.yml` is used if it exists
+in the working directory; otherwise defaults apply. An explicit missing
+`--config` is exit `2`, while an absent auto-discovered file is not an error.
+The file is checked with `config_error` before it is applied: invalid YAML or
+a wrong type for a known key (`rules`, `format`, `max-line-length`, and the
+known `format` fields) is exit `2` with the field name, because silently
+ignoring a misspelt setting is how a CI check ends up doing nothing. Unknown
+rule names stay ignored for forward compatibility. For `fmt`, flags override
+the file one field at a time, and `--no-sort` exists so `format.sort: true`
+can be turned off for one invocation.
+
+### Untrusted input and safe writes
+
+The tool has no network client, no subprocess execution, no environment
+interpolation and no expression evaluator. Two resource limits guard alias
+expansion in `resolve_aliases`: at most 64 alias hops and at most 200,000
+visited nodes. A cycle is stopped by anchor name regardless, and hitting a
+limit leaves the remaining aliases in place, so callers still receive a
+finite tree. This mirrors the alias-ratio/depth limits of Go's yaml.v3 (and
+therefore yamlfmt) without copying its code.
+
+`write_source` checks `@fs.kind(path, follow_symlink=false)` before writing:
+symlinks and non-regular files are refused with exit `2`. `collect_yaml`
+likewise skips symlinks while walking directories. Explicit file arguments
+are still read through links, because the caller named them; only mutation
+through a link is refused. Writes are direct rather than atomic because the
+current `moonbitlang/x/fs` API has no rename operation.
+
+The text pass reports YAML 1.2 non-printable characters itself (`non-printable`)
+because the parser used for lint accepts them; it runs on every line including
+block scalars.
 
 ## Tests
 
 | Group | What it pins down |
 |---|---|
 | `yamlkit_test.mbt` | every rule, block-scalar exemption, CRLF, paths, all mutations, merge, diff, formatting + idempotency + ordering, comments, multi-document editing, aliases, schema, codegen, renderers, unified diff, format config |
-| `cli_wbtest.mbt` | `run` with real argument arrays: exit codes and the files it writes, including `--document`, multi-document safety, `fmt --diff`/`-l`/`--config`, GitHub annotations and `--list-files` |
+| `conformance_test.mbt` | semantic preservation and idempotency over a YAML-shape corpus, empty/directive/explicit-key inputs, non-printable controls, alias bombs and long chains, per-rule config options, config errors |
+| `cli_wbtest.mbt` | `run` with real argument arrays: exit codes and the files it writes, including `--document`, multi-document safety, `fmt --diff`/`-l`/`--config`/`--no-config`, invalid config, GitHub annotations and `--list-files` |
 | `README.mbt.md` | the example in the README actually compiles and passes |
-| `scripts/smoke.sh` | the same commands against a real binary, in a shell |
+| `scripts/smoke.sh` | the same commands against a real binary, in a shell, including symlink refusal |
 
 The CLI group exists because "the library works" and "the tool works" are
-different claims. The current numbers are in the README.
+different claims. `docs/testing.md` maps these groups to what mature YAML
+tools test; the current numbers are in the README.
 
 ## Deliberate limits
 
@@ -237,3 +265,6 @@ different claims. The current numbers are in the README.
   different documents downstream.
 - A standalone comment inside a multi-line flow collection is not reattached.
 - A comment after the last node of a document survives `fmt` but not an edit.
+- There is no input-size or timeout limit; parser memory and depth remain the
+  upstream libraries' responsibility.
+- In-place writes are not atomic (no rename in `moonbitlang/x/fs`).

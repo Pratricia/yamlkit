@@ -97,11 +97,27 @@ fn keep_meta(new_node : @yaml.Node, old : @yaml.Node) -> @yaml.Node {
 /// not, because they must write the `&`/`*` back exactly as written.
 ///
 /// A reference cycle (YAML forbids one, a broken document might contain one)
-/// stops at `depth` 64 and leaves the alias in place instead of looping.
+/// stops and leaves the alias in place instead of looping.  Expansion is also
+/// bounded by depth and total node visits, so a "billion laughs" document
+/// (anchors that reference ten copies of each other) cannot exhaust memory
+/// while `get --json`, `diff --json` or `gen` resolves aliases.  Both limits
+/// mirror the alias-ratio and depth limits of Go's yaml.v3, which yamlfmt's
+/// formatter inherits.
+let max_alias_depth : Int32 = 64
+
+///|
+let max_alias_nodes : Int32 = 200_000
+
+///|
+priv struct AliasBudget {
+  mut remaining : Int32
+}
+
+///|
 pub fn resolve_aliases(root : @yaml.Node) -> @yaml.Node {
   let anchors : Map[String, @yaml.Node] = Map([])
   collect_anchors(root, anchors)
-  expand_aliases(root, anchors, [])
+  expand_aliases(root, anchors, [], 0, { remaining: max_alias_nodes, })
 }
 
 ///|
@@ -151,11 +167,20 @@ fn strip_anchor(node : @yaml.Node) -> @yaml.Node {
 /// holds the anchor names currently being expanded: a document that points an
 /// anchor at itself (YAML forbids it, a hand-written file can contain it)
 /// stops with the alias left in place instead of recursing forever.
+/// `alias_depth` counts alias hops, not tree depth, so a legitimate deeply
+/// nested mapping is unaffected.  Once either limit is reached the remaining
+/// nodes are returned as written; callers still get a finite result.
 fn expand_aliases(
   node : @yaml.Node,
   anchors : Map[String, @yaml.Node],
   visiting : Array[String],
+  alias_depth : Int32,
+  budget : AliasBudget,
 ) -> @yaml.Node {
+  if budget.remaining <= 0 || alias_depth > max_alias_depth {
+    return node
+  }
+  budget.remaining = budget.remaining - 1
   match node.kind {
     @yaml.Kind::Alias(name) =>
       if visiting.contains(name) {
@@ -171,6 +196,8 @@ fn expand_aliases(
               strip_anchor(target),
               anchors,
               visiting,
+              alias_depth + 1,
+              budget,
             )
             ignore(visiting.pop())
             expanded
@@ -182,14 +209,14 @@ fn expand_aliases(
       let out : Array[(@yaml.Node, @yaml.Node)] = []
       for pair in pairs {
         let (k, v) = pair
-        out.push((k, expand_aliases(v, anchors, visiting)))
+        out.push((k, expand_aliases(v, anchors, visiting, alias_depth, budget)))
       }
       with_kind(node, @yaml.Kind::Mapping(out))
     }
     @yaml.Kind::Sequence(items) => {
       let out : Array[@yaml.Node] = []
       for item in items {
-        out.push(expand_aliases(item, anchors, visiting))
+        out.push(expand_aliases(item, anchors, visiting, alias_depth, budget))
       }
       with_kind(node, @yaml.Kind::Sequence(out))
     }

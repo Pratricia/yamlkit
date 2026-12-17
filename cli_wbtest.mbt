@@ -401,3 +401,28 @@ test "cli: lint --format github and --list-files" {
   assert_eq(run(["lint", "--list-files", "examples"]), 0)
   assert_eq(run(["lint", "--list-files", "examples/does-not-exist"]), 2)
 }
+
+///|
+test "cli: invalid config fails with exit 2 for lint and fmt" {
+  let dir = scratch_dir()
+  let config = "\{dir}/bad-config.yaml"
+  let target = "\{dir}/bad-config-target.yaml"
+  write_text(target, "b: 2\na: hello\n")
+  write_text(config, "format:\n  sort: maybe\n")
+  assert_eq(run(["fmt", "--config", config, target]), 2)
+  write_text(config, "rules: [\n")
+  assert_eq(run(["lint", "--config", config, target]), 2)
+  write_text(config, "rules:\n  truthy: off\nformat:\n  sort: true\n")
+  assert_eq(run(["fmt", "--config", config, "--no-config", target]), 0)
+}
+
+///|
+test "cli: --no-config disables an explicit config for lint" {
+  let dir = scratch_dir()
+  let config = "\{dir}/no-config.yaml"
+  let target = "\{dir}/no-config-target.yaml"
+  write_text(config, "rules:\n  truthy: off\n")
+  write_text(target, "---\nflag: yes\n")
+  assert_eq(run(["lint", "--config", config, target]), 0)
+  assert_eq(run(["lint", "--config", config, "--no-config", target]), 1)
+}

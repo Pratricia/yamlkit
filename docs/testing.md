@@ -1,0 +1,84 @@
+# How yamlkit is tested
+
+Mature YAML tools test more than the happy path. This page describes what
+`yamlkit` checks, why those checks exist, and how they map to the test suites
+of yamllint, yamlfmt, yaml-language-server and Prettier.
+
+## Run everything
+
+```bash
+moon check --deny-warn
+moon fmt && git diff --exit-code
+moon test --target wasm --deny-warn
+bash scripts/smoke.sh          # every command through the real CLI
+```
+
+CI runs the unit/CLI suite on Linux, macOS and Windows plus a native Linux
+job that installs the binary, runs `scripts/smoke.sh`, checks that
+`README.md` is in sync with `README.mbt.md`, and lints yamlkit's own YAML
+files with the built binary.
+
+## Groups of tests
+
+| File | What it pins down |
+|---|---|
+| `yamlkit_test.mbt` | Feature behaviour: every lint rule, block-scalar exemption, CRLF/BOM/emoji handling, path grammar, mutations, merge, diff, formatter profiles and idempotency, comment reattachment, multi-document editing, aliases, schema keywords, codegen, renderers, unified diff, format options |
+| `conformance_test.mbt` | Properties borrowed from YAML processor suites: formatting preserves the JSON value of a corpus, formatting is idempotent across layouts/quotes, empty/comment-only/directive/explicit-key inputs, non-printable control characters, alias bombs and long alias chains, per-rule config options, invalid config messages |
+| `cli_wbtest.mbt` | The CLI as a product: `run([...])` with real argument arrays asserts exit codes (`0` clean, `1` findings/difference, `2` misuse/I/O), files written, `--document`, `--diff`, `--config`, `--no-config`, invalid config, GitHub annotations and `--list-files` |
+| `README.mbt.md` (doctest) | The library example printed in the README compiles and passes |
+| `scripts/smoke.sh` | The same surfaces end to end in a shell: all 12 subcommands, symlink refusal, non-printable characters, block scalars, comments, multi-document safety, config precedence |
+
+The split matters: the library tests say "the rule works"; the CLI tests say
+"the tool exits with the right code and writes the right bytes"; smoke says
+"the installed binary behaves the same way outside MoonBit's test runner".
+
+## Properties instead of snapshots
+
+Snapshots rot when formatting changes on purpose. The conformance tests
+assert properties:
+
+- **Semantic preservation.** For a corpus of YAML inputs, parse the input to
+  JSON, format it, parse the output to JSON, and require the two JSON values
+  to be equal. This is the YAML analogue of Prettier's `--debug-check`
+  ("formatting did not change correctness").
+- **Idempotency.** Formatting an already formatted file returns the same
+  bytes for every profile (default, sorted/double-quoted/block, 4-space/
+  single-quoted/flow). CI also runs `fmt --check` on the examples.
+- **Resource bounds.** A four-level alias bomb (10^7 potential leaves) and a
+  119-hop alias chain must resolve to a finite tree under the depth/node
+  limits, and a cyclic alias must not recurse forever.
+- **Graceful failure.** Broken YAML produces a `parse-error` diagnostic
+  instead of an exception; unknown aliases do too; non-printable characters
+  get the `non-printable` rule.
+
+`docs/rules.md` explains each rule, and every rule has at least one test
+where it fires and one where a nearby valid input stays silent (block
+scalars, comments, quoted values, tabs in values).
+
+## What the mature projects do
+
+| Project | Testing practice | What yamlkit took |
+|---|---|---|
+| yamllint | A dedicated test module per rule (222 rule tests), parser tests for syntax errors and control characters, many encodings including UTF-16/32, CLI exit-code tests, a Python 3.10–3.15 matrix, self-lint/flake8/ruff/doc8/rstcheck/docs-linkcheck in CI | Rule-by-rule positive/negative tests, control-character cases, BOM/CRLF cases, CLI exit-code tests, three-OS matrix, self-lint job |
+| yamlfmt | Table-driven unit tests, golden-file command integration tests (`before/after/stdout` directories), yaml-test-suite-derived parser tests, go-yaml limit tests for "excessive aliasing" and max depth 10, Go 1.23–1.25 matrix, license-header check | Property-based conformance corpus, alias bomb and depth tests, end-to-end smoke script instead of duplicated fixture trees, pinned actions |
+| yaml-language-server | Unit tests per validation/service, integration tests against the real Kubernetes JSON schema, symbol/performance-limit tests | Schema tests with local `$ref` and combinators; repository stays offline so tests need no network schema |
+| Prettier | `--check` / `--list-different` / `--write` exit-code contract, `--debug-check` semantic check, config precedence tests, CI example with minimal permissions | Exit code contract, config precedence tests, semantic-preservation corpus, least-privilege CI |
+| yaml-test-suite | Shared data for many YAML parsers: input, event stream, JSON value, error flag | The corpus shape inspired `conformance_test.mbt`. The suite itself tests parsers, and yamlkit does not ship a ninth parser; parser-level conformance belongs to `moonyaml` and `community/yaml`. |
+
+## Adding a test
+
+- **New lint rule:** add a positive case, a negative case, and a block-scalar
+  case to `yamlkit_test.mbt` (or `conformance_test.mbt` for spec-shaped
+  input), update `docs/rules.md`, and if it is safe to auto-fix, add a
+  `--fix` CLI test.
+- **New flag:** add a `cli_wbtest.mbt` test asserting the exit code and any
+  file contents, then add one `contains` check to `scripts/smoke.sh` and a row
+  to `docs/cli.md`.
+- **Formatter change:** add the input to the semantic-preservation and
+  idempotency lists in `conformance_test.mbt`.
+- **Bug fix:** write the failing input as a test first. Multi-document data
+  loss, emoji truncation, comment loss and dictionary-order bugs all have a
+  named test pinning the regression.
+
+Current counts live in the [README status](../README.mbt.md#status) and are
+checked by the release checklist, not duplicated here.

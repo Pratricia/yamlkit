@@ -7,19 +7,31 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Least privilege: the workflow only reads the repository.  Actions are
+# pinned to commit SHAs and Dependabot keeps the pins moving.
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: test (${{ matrix.os }})
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Install MoonBit
-        uses: moonbit-community/setup-moonbit@main
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100 # main, 2026-04-10
 
       - name: Toolchain
         run: moon version --all
@@ -46,12 +58,15 @@ jobs:
 
   cli:
     name: cli smoke (native)
+    timeout-minutes: 20
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Install MoonBit
-        uses: moonbit-community/setup-moonbit@main
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100 # main, 2026-04-10
 
       - name: Resolve dependencies
         run: moon update

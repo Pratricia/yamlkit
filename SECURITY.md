@@ -1,0 +1,64 @@
+# Security
+
+`yamlkit` reads YAML files and rewrites only the files you name with `-w`,
+`--write`, `-i` or `--fix`. This page states what it does to stay safe, what
+it does not promise, and how to report a problem.
+
+## Reporting a vulnerability
+
+Please report security issues privately through GitHub's private
+vulnerability reporting on <https://github.com/Pratricia/yamlkit/security>
+rather than in a public issue. Include the version (`yamlkit version`), the
+input file or command, and what happened. Supported releases are the latest
+`0.1.x` on mooncakes and `main`.
+
+## Design properties
+
+- **No network, no shell, no evaluation.** There is no HTTP client, no
+  subprocess call, no expression evaluator, no environment-variable
+  interpolation and no plugin loading. Input YAML is data, never code.
+- **Local files only.** Commands read the paths given on the command line or
+  found by walking the named directories. Directory walks skip `.git`,
+  `.hg`, `.svn`, `_build`, `.mooncakes` and `node_modules`, and do not follow
+  symbolic links. Explicitly named files are read as given.
+- **In-place writes are symlink-safe.** `fmt -w`, `lint --fix`, `set -i`,
+  `unset -i` and `merge -i` refuse to write through a symbolic link or to a
+  non-regular file (directory, socket, pipe, device), and exit `2` with a
+  message instead. This closes the same class of issue yq fixed for
+  `--inplace` in 2026.
+- **Bounded alias expansion.** YAML anchors can describe exponential growth
+  ("billion laughs"). `get --json`, `diff --json`, `gen` and schema checks
+  resolve aliases through `resolve_aliases`, which stops after 64 alias hops
+  or 200,000 visited nodes, and stops cycles by anchor name. The formatter
+  and editor keep aliases as written and never expand them.
+- **Conservative fixes.** `lint --fix` only repairs rules with one
+  unambiguous answer (line endings, trailing whitespace outside block
+  scalars, final newline, document start, comment spacing). It never
+  requotes `yes`/`no`, `0755` or a timestamp.
+- **Configuration is checked.** A `yamlkit.yml` that is not valid YAML, or
+  whose known fields have the wrong type, makes `lint` and `fmt` exit `2`
+  and name the field. Unknown rule names are still ignored so a config
+  written for a newer release keeps working. `--no-config` skips the file.
+- **No hidden characters pass silently.** Control characters YAML 1.2 forbids
+  (C0 other than tab/LF/CR, DEL, C1 other than NEL) are reported as the
+  `non-printable` lint rule even though the underlying parser accepts them.
+- **Escaped output.** `--format github` escapes `%`, CR, LF and the workflow
+  command separators before printing file names and messages; JSON and SARIF
+  are serialized by `moonbitlang/core/json`, not string concatenation.
+- **Least-privilege CI.** The GitHub Actions workflow has
+  `permissions: contents: read`, disables persisted credentials on checkout,
+  pins every action to a commit SHA, and lets Dependabot update those pins.
+
+## Known limits
+
+- `yamlkit` is not a sandbox. A huge input, deeply nested document or very
+  long line can still consume CPU and memory in the YAML parser or emitter
+  before yamlkit sees it; there is no timeout or input-size limit yet. Run it
+  on files you would open in an editor, and use container limits when
+  processing untrusted bulk input.
+- `fmt` preserves tags and anchors it does not understand rather than
+  validating them; `check --schema` does not fetch remote `$ref`.
+- `--format sarif` and `--format json` contain the input file path and lint
+  messages verbatim (properly serialized); treat them like build logs.
+- Writing is direct, not atomic: an interrupted write can leave a truncated
+  file. Keep files under version control, as with any formatter.

@@ -44,6 +44,11 @@ pub let rule_catalog : Array[(String, Severity, String)] = [
     Warning,
     "a block sequence entry has more than one space after `-`",
   ),
+  (
+    "non-printable",
+    Error,
+    "a line contains a control character that YAML 1.2 does not allow",
+  ),
   ("multi-document", Info, "the stream holds more than one document"),
   ("parse-error", Error, "the document is not valid YAML"),
 ]
@@ -53,6 +58,10 @@ pub let rule_catalog : Array[(String, Severity, String)] = [
 pub(all) struct LintConfig {
   rules : Map[String, Severity]
   mut max_line_length : Int32
+  mut empty_lines_max : Int32
+  mut empty_lines_max_start : Int32
+  mut empty_lines_max_end : Int32
+  mut hyphens_max_spaces : Int32
 }
 
 ///|
@@ -62,7 +71,14 @@ pub fn LintConfig::new() -> LintConfig {
     let (name, severity, _) = rule_catalog[i]
     rules[name] = severity
   }
-  { rules, max_line_length: 120, }
+  {
+    rules,
+    max_line_length: 120,
+    empty_lines_max: 2,
+    empty_lines_max_start: 0,
+    empty_lines_max_end: 0,
+    hyphens_max_spaces: 1,
+  }
 }
 
 ///|
@@ -462,6 +478,31 @@ fn lint_text(
     let line_no = i + 1
     let in_block = block_lines.contains(line_no)
     let chars = chars_of(line)
+    // YAML 1.2's printable set excludes C0 controls other than tab/LF/CR,
+    // DEL and the C1 controls other than NEL (U+0085).  Some parsers accept
+    // them silently and an editor may hide them, so report them directly.
+    // This runs even on block-scalar lines: the restriction applies to every
+    // character in the stream.
+    if config.severity("non-printable") != Off {
+      for pos, c in chars {
+        let code = c.to_int()
+        let bad = (code < 0x20 && code != 0x09 && code != 0x0D) ||
+          (code >= 0x7F && code <= 0x84) ||
+          (code >= 0x86 && code <= 0x9F)
+        if bad {
+          diagnostics.push(
+            Diagnostic::new(
+              file,
+              line_no,
+              pos + 1,
+              "non-printable",
+              config.severity("non-printable"),
+              "non-printable control character (code \{code})",
+            ),
+          )
+        }
+      }
+    }
     if !seen_meaningful {
       let trimmed = line.trim()
       if trimmed.length() > 0 && !trimmed.has_prefix("#") {
@@ -566,7 +607,8 @@ fn lint_text(
         while j < chars.length() && chars[j] == ' ' {
           j = j + 1
         }
-        if j - dash > 2 {
+        let spaces = j - dash - 1
+        if spaces > config.hyphens_max_spaces {
           diagnostics.push(
             Diagnostic::new(
               file,
@@ -574,7 +616,7 @@ fn lint_text(
               dash + 2,
               "hyphens",
               config.severity("hyphens"),
-              "too many spaces after `-`; use one",
+              "too many spaces after `-`; use at most \{config.hyphens_max_spaces}",
             ),
           )
         }
@@ -605,17 +647,32 @@ fn lint_text(
         continue
       }
       if !seen_content {
-        diagnostics.push(
-          Diagnostic::new(
-            file,
-            1,
-            1,
-            "empty-lines",
-            config.severity("empty-lines"),
-            "blank line at the start of the file",
-          ),
-        )
+        if count > config.empty_lines_max_start {
+          diagnostics.push(
+            Diagnostic::new(
+              file,
+              1,
+              1,
+              "empty-lines",
+              config.severity("empty-lines"),
+              "blank line at the start of the file",
+            ),
+          )
+        }
       } else if i >= lines.length() {
+        if count > config.empty_lines_max_end {
+          diagnostics.push(
+            Diagnostic::new(
+              file,
+              start + 1,
+              1,
+              "empty-lines",
+              config.severity("empty-lines"),
+              "blank line at the end of the file",
+            ),
+          )
+        }
+      } else if count > config.empty_lines_max {
         diagnostics.push(
           Diagnostic::new(
             file,
@@ -623,18 +680,7 @@ fn lint_text(
             1,
             "empty-lines",
             config.severity("empty-lines"),
-            "blank line at the end of the file",
-          ),
-        )
-      } else if count > 2 {
-        diagnostics.push(
-          Diagnostic::new(
-            file,
-            start + 1,
-            1,
-            "empty-lines",
-            config.severity("empty-lines"),
-            "too many consecutive blank lines (\{count} > 2)",
+            "too many consecutive blank lines (\{count} > \{config.empty_lines_max})",
           ),
         )
       }

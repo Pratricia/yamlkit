@@ -18,21 +18,28 @@ one of three exit codes:
 
 Where a command takes files, it also takes directories: `lint`, `fmt`,
 `check` and `info` walk each directory for `*.yaml` and `*.yml`, skip `.git`,
-`_build`, `.mooncakes` and `node_modules`, and process the result in sorted
-order. A directory with no YAML files is a usage error (`2`).
+`_build`, `.mooncakes` and `node_modules`, do not follow symbolic links, and
+process the result in sorted order. A directory with no YAML files is a usage
+error (`2`).
+
+In-place writes (`fmt -w`, `lint --fix`, `set -i`, `unset -i`, `merge -i`)
+only write regular files; a symbolic link or special file is refused with
+exit `2` and a message, so a link cannot redirect a rewrite to another file.
 
 ---
 
 ## lint
 
 ```text
-yamlkit lint [--config FILE] [--format text|json|sarif|github]
+yamlkit lint [--config FILE] [--no-config]
+             [--format text|json|sarif|github]
              [--min-severity LEVEL] [--fix] [--list-files] [-q] FILE...
 ```
 
 | Flag | Meaning |
 |---|---|
 | `--config FILE` | read `max-line-length` and `rules` from FILE |
+| `--no-config` | ignore `yamlkit.yml` and `--config`, use defaults |
 | `--format text` | `file:line:column: [severity] rule: message` (default) |
 | `--format json` | array of objects, one per finding |
 | `--format sarif` | SARIF 2.1.0 for GitHub code scanning |
@@ -53,8 +60,8 @@ comment text and a missing `---`. See [rules.md](rules.md).
 ```text
 yamlkit fmt [--indent N] [--layout block|flow|auto]
             [--quotes minimal|single|double] [--sort|--no-sort]
-            [--config FILE] [--check] [--diff|-d] [--list-different|-l]
-            [-w|--write] FILE...
+            [--config FILE] [--no-config] [--check] [--diff|-d]
+            [--list-different|-l] [-w|--write] FILE...
 ```
 
 | Flag | Meaning |
@@ -69,6 +76,7 @@ yamlkit fmt [--indent N] [--layout block|flow|auto]
 | `--sort` | sort mapping keys |
 | `--no-sort` | keep key order even if the config file sorts |
 | `--config FILE` | read `format` options from FILE |
+| `--no-config` | ignore `yamlkit.yml` and `--config`, use defaults |
 | `--check` | print files that would change, exit `1` |
 | `--diff`, `-d` | print a unified diff of each file that would change, exit `1` |
 | `--list-different`, `-l` | print paths that would change, exit `1` |
@@ -223,7 +231,14 @@ max-line-length: 100
 rules:
   key-order: off
   truthy: error
-  sexagesimal: off
+  line-length:
+    level: warning
+    max: 80
+  empty-lines:
+    max: 1
+    max-start: 1
+  hyphens:
+    max-spaces-after: 2
 format:
   indent: 2
   layout: auto
@@ -231,9 +246,17 @@ format:
   sort: true
 ```
 
-Under `rules`, values are `off`, `info`, `warning` or `error`; `true` keeps the
-default and `false` silences the rule. Unknown rule names are ignored, so a
-config written for a newer release still works. Under `format`, the keys match
-the `fmt` flags: `indent` (number), `layout`, `quotes` and `sort` (boolean).
-Command-line flags win over the file. A `--config` path that cannot be read is
-an error (`2`); auto-discovered `yamlkit.yml` is only read when present.
+Under `rules`, a value is a severity (`off`, `info`, `warning`, `error`) or an
+object with `level` plus the rule's options: `line-length` takes `max`;
+`empty-lines` takes `max`, `max-start`, `max-end`; `hyphens` takes
+`max-spaces-after`. `true` keeps the default and `false` silences the rule.
+Unknown rule names are ignored, so a config written for a newer release still
+works. Under `format`, the keys match the `fmt` flags: `indent` (number),
+`layout`, `quotes` and `sort` (boolean). Command-line flags win over the file;
+`--no-config` ignores both the file and `--config`.
+
+A config that is not valid YAML, or a known key with the wrong type (for
+example `format.sort: maybe` or `rules: 3`), is reported on stderr with the
+field name and exits `2`; `lint` and `fmt` do not silently run with defaults.
+A `--config` path that cannot be read is also exit `2`; auto-discovered
+`yamlkit.yml` is only read when present.

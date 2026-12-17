@@ -8,7 +8,9 @@
    stream.
 2. **Text.** Lines, indentation, comments and line endings are checked
    directly. Lines that belong to a block scalar (`|`, `>`) are skipped by the
-   text pass: the contents are data, not YAML.
+   style rules: the contents are data, not YAML. The `non-printable` rule is
+   the exception — YAML 1.2 forbids control characters everywhere, including
+   block scalars.
 
 Every diagnostic has a file, a 1-based line, a 1-based column, a rule name, a
 severity and a message. `--format json`, `--format sarif` and `--format github`
@@ -16,7 +18,24 @@ expose the same data to other tools; `github` prints workflow annotations such
 as `::warning file=...,line=...,col=...::[rule] message`.
 
 Default severities are listed below. `yamlkit.yml` can change any of them to
-`off`, `info`, `warning` or `error`.
+`off`, `info`, `warning` or `error`. Rules with options accept an object with
+`level` plus the options below:
+
+```yaml
+rules:
+  line-length:
+    level: warning
+    max: 80
+  empty-lines:
+    max: 1
+    max-start: 1
+    max-end: 0
+  hyphens:
+    max-spaces-after: 2
+```
+
+Rules without options still take the severity shorthand (`truthy: off`).
+
 
 ## trailing-spaces (warning)
 
@@ -46,8 +65,15 @@ guess.
 
 ## line-length (warning)
 
-The line is longer than `max-line-length` (default `120`). Long lines are hard
-to review and wrap badly in terminals.
+The line is longer than `max-line-length` (default `120`) or the rule's own
+`max` option. Long lines are hard to review and wrap badly in terminals.
+
+```yaml
+rules:
+  line-length:
+    level: warning
+    max: 80
+```
 
 Not fixed automatically.
 
@@ -196,6 +222,10 @@ Blank lines inside a block scalar are content and are never reported or
 counted. Not fixed automatically: removing a blank line changes the line
 numbers a reviewer may be looking at.
 
+Like yamllint's `empty-lines`, the rule accepts options under `rules:`:
+`max` (default `2`), `max-start` (default `0`) and `max-end` (default `0`).
+
+
 ## hyphens (warning)
 
 A block sequence entry has more than one space after `-`. One space is the
@@ -214,6 +244,22 @@ list:
 
 Not fixed automatically, because a file that aligns nested content under the
 `-` on purpose would be rewritten in more places than the flag points at.
+The `max-spaces-after` option (default `1`) allows more spaces if a project
+aligns its sequences deliberately.
+
+## non-printable (error)
+
+A line contains a control character that YAML 1.2 does not allow: C0 controls
+other than tab, LF and CR (so NUL, `\x01`, vertical tab, escape, …), DEL, and
+C1 controls other than NEL (U+0085). Tab, LF, CR and normal Unicode including
+emoji are not reported. The rule also checks block-scalar lines, because the
+YAML printable-character restriction applies to all content.
+
+Some parsers accept these bytes silently, and an editor may not display
+them; in a configuration file they usually mean a corrupted copy-paste or a
+broken generator. The diagnostic gives the 1-based column and code point.
+
+Not fixed automatically: deleting a character could glue two tokens together.
 
 ## multi-document (info)
 
