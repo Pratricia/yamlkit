@@ -357,3 +357,47 @@ test "cli: check and info accept --format json" {
   )
   assert_eq(run(["info", "--format", "json", "examples/deployment.yaml"]), 0)
 }
+
+///|
+test "cli: fmt --diff prints a unified diff and leaves the file alone" {
+  let dir = scratch_dir()
+  let path = "\{dir}/diff-fmt.yaml"
+  let original = "b: 2\na: hello\n"
+  write_text(path, original)
+  assert_eq(run(["fmt", "--diff", "--sort", "--quotes", "double", path]), 1)
+  assert_eq(read_text(path), original)
+  let clean = "\{dir}/diff-clean.yaml"
+  write_text(clean, "a: 1\nb: 2\n")
+  assert_eq(run(["fmt", "--diff", "--sort", "--quotes", "double", clean]), 0)
+}
+
+///|
+test "cli: fmt -l lists changed files by exit code" {
+  let dir = scratch_dir()
+  let path = "\{dir}/list-fmt.yaml"
+  write_text(path, "b: 2\na: 1\n")
+  assert_eq(run(["fmt", "-l", "--sort", path]), 1)
+  assert_eq(run(["fmt", "-l", "--sort", "--check", path]), 1)
+  assert_eq(run(["fmt", "-l", path]), 0)
+}
+
+///|
+test "cli: fmt reads format options from --config and --no-sort overrides" {
+  let dir = scratch_dir()
+  let config = "\{dir}/fmt-config.yaml"
+  let path = "\{dir}/fmt-config-target.yaml"
+  write_text(config, "format:\n  indent: 2\n  quotes: double\n  sort: true\n")
+  write_text(path, "b: hello\na: 1\n")
+  assert_eq(run(["fmt", "-w", "--config", config, path]), 0)
+  assert_eq(read_text(path), "a: 1\nb: \"hello\"\n")
+  write_text(path, "b: hello\na: 1\n")
+  assert_eq(run(["fmt", "-w", "--no-sort", "--config", config, path]), 0)
+  assert_eq(read_text(path), "b: \"hello\"\na: 1\n")
+}
+
+///|
+test "cli: lint --format github and --list-files" {
+  assert_eq(run(["lint", "--format", "github", "examples/messy.yaml"]), 1)
+  assert_eq(run(["lint", "--list-files", "examples"]), 0)
+  assert_eq(run(["lint", "--list-files", "examples/does-not-exist"]), 2)
+}

@@ -262,15 +262,114 @@ pub fn config_from_yaml(text : String) -> LintConfig {
 }
 
 ///|
+/// Formatting preferences under `format:` in `yamlkit.yml`.
+pub(all) struct FormatOptions {
+  mut indent : Int32
+  mut layout : String
+  mut quotes : String
+  mut sort : Bool
+}
+
+///|
+pub fn FormatOptions::new() -> FormatOptions {
+  { indent: 2, layout: "", quotes: "", sort: false, }
+}
+
+///|
+pub fn format_options_from_yaml(text : String) -> FormatOptions {
+  let options = FormatOptions::new()
+  let value = @yaml.loads(text) catch { _ => return options }
+  match value {
+    @json.Json::Object(fields) =>
+      match fields.get("format") {
+        Some(@json.Json::Object(format)) => {
+          match format.get("indent") {
+            Some(@json.Json::Number(n, ..)) => options.indent = n.to_int()
+            _ => ()
+          }
+          match format.get("layout") {
+            Some(@json.Json::String(s)) => options.layout = s
+            _ => ()
+          }
+          match format.get("quotes") {
+            Some(@json.Json::String(s)) => options.quotes = s
+            _ => ()
+          }
+          match format.get("sort") {
+            Some(@json.Json::True) => options.sort = true
+            Some(@json.Json::False) => options.sort = false
+            _ => ()
+          }
+        }
+        _ => ()
+      }
+    _ => ()
+  }
+  options
+}
+
+///|
+/// The config file a command should read: `--config FILE` when given, else
+/// `yamlkit.yml` in the working directory when it exists.  `None` means no
+/// config file was named or found.
+fn config_path(opts : Opts) -> String? {
+  if opts.has("--config") {
+    Some(opts.get("--config"))
+  } else if @fs.path_exists("yamlkit.yml") {
+    Some("yamlkit.yml")
+  } else {
+    None
+  }
+}
+
+///|
 fn load_config(opts : Opts) -> LintConfig? {
-  let path = opts.get("--config")
-  if path.length() == 0 {
-    return Some(LintConfig::new())
+  match config_path(opts) {
+    Some(path) =>
+      match read_source(path) {
+        Some(text) => Some(config_from_yaml(text))
+        None => None
+      }
+    None => Some(LintConfig::new())
   }
-  match read_source(path) {
-    Some(text) => Some(config_from_yaml(text))
-    None => None
+}
+
+///|
+fn github_escape_data(text : String) -> String {
+  let out = text.replace_all(old="%", new="%25")
+  let out = out.replace_all(old="\r", new="%0D")
+  out.replace_all(old="\n", new="%0A")
+}
+
+///|
+fn github_escape_property(text : String) -> String {
+  let out = github_escape_data(text)
+  let out = out.replace_all(old=":", new="%3A")
+  out.replace_all(old=",", new="%2C")
+}
+
+///|
+/// A GitHub Actions workflow command, the same shape yamllint's `github`
+/// output has: `::warning file=...,line=...,col=...::message`.
+fn github_annotation(d : Diagnostic) -> String {
+  let level = match d.severity {
+    Error => "error"
+    Warning => "warning"
+    Info => "notice"
+    Off => "notice"
   }
+  "::" +
+  level +
+  " file=" +
+  github_escape_property(d.file) +
+  ",line=" +
+  d.line.to_string() +
+  ",col=" +
+  d.column.to_string() +
+  "::[" +
+  d.rule +
+  "] " +
+  github_escape_data(d.message)
 }
 
 ///|
@@ -278,7 +377,7 @@ fn cmd_lint(args : Array[String]) -> Int32 {
   let opts = parse_opts(
     args,
     ["--config", "--format", "--max-severity", "--min-severity"],
-    ["-q", "--quiet", "--strict", "--fix", "-h", "--help"],
+    ["-q", "--quiet", "--strict", "--fix", "--list-files", "-h", "--help"],
   )
   match opts.problem {
     Some(p) => return fails("lint", p)
@@ -286,7 +385,7 @@ fn cmd_lint(args : Array[String]) -> Int32 {
   }
   if wants_help(opts) {
     print_out(
-      "Usage: yamlkit lint [--config FILE] [--format text|json|sarif] [--min-severity LEVEL] [--fix] [-q] FILE...",
+      "Usage: yamlkit lint [--config FILE] [--format text|json|sarif|github] [--min-severity LEVEL] [--fix] [--list-files] [-q] FILE...",
     )
     return 0
   }
@@ -296,6 +395,16 @@ fn cmd_lint(args : Array[String]) -> Int32 {
   let files = expand_targets(opts.positional)
   if files.length() == 0 {
     return fails("lint", "no YAML files found")
+  }
+  if opts.has("--list-files") {
+    for path in files {
+      if !@fs.path_exists(path) {
+        eprintln("\{program_name}: \{path}: no such file")
+        return 2
+      }
+      println(path)
+    }
+    return 0
   }
   let config = match load_config(opts) {
     Some(config) => config
@@ -346,6 +455,10 @@ fn cmd_lint(args : Array[String]) -> Int32 {
   match output {
     "json" => print_out(render_json(all))
     "sarif" => print_out(render_sarif(all, version))
+    "github" =>
+      for d in all {
+        println(github_annotation(d))
+      }
     _ =>
       for d in all {
         println(d.to_text())
@@ -363,16 +476,21 @@ fn cmd_lint(args : Array[String]) -> Int32 {
 
 ///|
 fn cmd_fmt(args : Array[String]) -> Int32 {
-  let opts = parse_opts(args, ["--indent", "--layout", "--quotes"], [
-    "--sort", "--check", "-w", "--write", "-h", "--help",
-  ])
+  let opts = parse_opts(
+    args,
+    ["--indent", "--layout", "--quotes", "--config"],
+    [
+      "--sort", "--no-sort", "--check", "-d", "--diff", "-l", "--list-different",
+      "-w", "--write", "-h", "--help",
+    ],
+  )
   match opts.problem {
     Some(p) => return fails("fmt", p)
     None => ()
   }
   if wants_help(opts) {
     print_out(
-      "Usage: yamlkit fmt [--indent N] [--layout block|flow|auto] [--quotes minimal|single|double] [--sort] [--check] [-w] FILE...",
+      "Usage: yamlkit fmt [--indent N] [--layout block|flow|auto] [--quotes minimal|single|double] [--sort|--no-sort] [--config FILE] [--check] [--diff|-d] [--list-different|-l] [-w|--write] FILE...",
     )
     return 0
   }
@@ -383,14 +501,46 @@ fn cmd_fmt(args : Array[String]) -> Int32 {
   if files.length() == 0 {
     return fails("fmt", "no YAML files found")
   }
-  let style = style_from_options(
-    opts.int("--indent", 2),
-    opts.get("--layout"),
-    opts.get("--quotes"),
-    opts.has("--sort"),
-  )
+  let configured = match config_path(opts) {
+    Some(path) =>
+      match read_source(path) {
+        Some(text) => Some(format_options_from_yaml(text))
+        None => None
+      }
+    None => Some(FormatOptions::new())
+  }
+  let configured = match configured {
+    Some(options) => options
+    None => return 2
+  }
+  let indent = if opts.has("--indent") {
+    opts.int("--indent", configured.indent)
+  } else {
+    configured.indent
+  }
+  let layout = if opts.has("--layout") {
+    opts.get("--layout")
+  } else {
+    configured.layout
+  }
+  let quotes = if opts.has("--quotes") {
+    opts.get("--quotes")
+  } else {
+    configured.quotes
+  }
+  let sort = if opts.has("--no-sort") {
+    false
+  } else if opts.has("--sort") {
+    true
+  } else {
+    configured.sort
+  }
+  let style = style_from_options(indent, layout, quotes, sort)
   let check = opts.has("--check")
+  let diff = opts.has("-d") || opts.has("--diff")
+  let list = opts.has("-l") || opts.has("--list-different")
   let write = opts.has("-w") || opts.has("--write")
+  let report_only = check || diff || list
   let mut changed = false
   let mut failed = false
   for path in files {
@@ -406,16 +556,25 @@ fn cmd_fmt(args : Array[String]) -> Int32 {
         if formatted.length() > 0 || source.length() == 0 {
           if formatted != source {
             changed = true
-            if check {
-              println("\{path}: would be reformatted")
-            } else if write {
-              if !write_source(path, formatted) {
-                failed = true
-              }
-            } else {
-              print_out(formatted)
+            if list {
+              println(path)
             }
-          } else if !check && !write {
+            if diff {
+              print_out(unified_diff(source, formatted, path))
+            }
+            if check && !list && !diff {
+              println("\{path}: would be reformatted")
+            }
+            if !report_only {
+              if write {
+                if !write_source(path, formatted) {
+                  failed = true
+                }
+              } else {
+                print_out(formatted)
+              }
+            }
+          } else if !report_only && !write {
             print_out(formatted)
           }
         }
@@ -425,7 +584,7 @@ fn cmd_fmt(args : Array[String]) -> Int32 {
   }
   if failed {
     2
-  } else if check && changed {
+  } else if report_only && changed {
     1
   } else {
     0

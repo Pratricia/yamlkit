@@ -712,3 +712,77 @@ test "schema: a recursive ref terminates" {
   let issues = @yamlkit.validate_schema(value, schema)
   assert_true(issues.length() >= 1)
 }
+
+///|
+test "lint: empty-lines flags runs, start and end blanks" {
+  let config = @yamlkit.LintConfig::new()
+  let (body, _) = @yamlkit.lint_source(
+    config, "t.yaml", "---\na: 1\n\n\n\nb: 2\n",
+  )
+  assert_true(has_rule(body, "empty-lines"))
+  let (start, _) = @yamlkit.lint_source(config, "t.yaml", "\n---\na: 1\n")
+  assert_true(has_rule(start, "empty-lines"))
+  let (tail, _) = @yamlkit.lint_source(config, "t.yaml", "---\na: 1\n\n")
+  assert_true(has_rule(tail, "empty-lines"))
+  let (clean, _) = @yamlkit.lint_source(config, "t.yaml", "---\na: 1\n\nb: 2\n")
+  assert_false(has_rule(clean, "empty-lines"))
+}
+
+///|
+test "lint: blank lines inside a block scalar are content" {
+  let config = @yamlkit.LintConfig::new()
+  let source = "---\nscript: |\n  one\n\n\n\n  two\n"
+  let (diagnostics, _) = @yamlkit.lint_source(config, "t.yaml", source)
+  assert_false(has_rule(diagnostics, "empty-lines"))
+}
+
+///|
+test "lint: hyphens flags extra spaces after a dash" {
+  let config = @yamlkit.LintConfig::new()
+  let (bad, _) = @yamlkit.lint_source(
+    config, "t.yaml", "---\nlist:\n  -  one\n",
+  )
+  assert_true(has_rule(bad, "hyphens"))
+  let (good, _) = @yamlkit.lint_source(
+    config, "t.yaml", "---\nlist:\n  - one\n  - - 1\n",
+  )
+  assert_false(has_rule(good, "hyphens"))
+}
+
+///|
+test "diff: unified output with context and counts" {
+  let d = @yamlkit.unified_diff("a\nb\nc\nd\n", "a\nB\nc\nd\n", "f.yaml")
+  assert_true(d.contains("--- a/f.yaml"))
+  assert_true(d.contains("+++ b/f.yaml"))
+  assert_true(d.contains("@@ -1,4 +1,4 @@"))
+  assert_true(d.contains("\n-b\n"))
+  assert_true(d.contains("\n+B\n"))
+  assert_true(d.contains(" c\n"))
+  assert_eq(@yamlkit.unified_diff("same\n", "same\n", "f.yaml"), "")
+}
+
+///|
+test "diff: deletion, insertion and the missing-newline marker" {
+  let deleted = @yamlkit.unified_diff("a\nb\nc\n", "a\nc\n", "f")
+  assert_true(deleted.contains("@@ -1,3 +1,2 @@"))
+  assert_true(deleted.contains("\n-b\n"))
+  let inserted = @yamlkit.unified_diff("a\nc\n", "a\nb\nc\n", "f")
+  assert_true(inserted.contains("@@ -1,2 +1,3 @@"))
+  assert_true(inserted.contains("\n+b\n"))
+  let no_newline = @yamlkit.unified_diff("a\nb\n", "a\nb", "f")
+  assert_true(no_newline.contains("\\ No newline at end of file"))
+}
+
+///|
+test "config: format options come from the format section" {
+  let options = @yamlkit.format_options_from_yaml(
+    "format:\n  indent: 4\n  layout: block\n  quotes: double\n  sort: true\n",
+  )
+  assert_eq(options.indent, 4)
+  assert_eq(options.layout, "block")
+  assert_eq(options.quotes, "double")
+  assert_true(options.sort)
+  let defaults = @yamlkit.format_options_from_yaml("rules:\n  truthy: off\n")
+  assert_eq(defaults.indent, 2)
+  assert_false(defaults.sort)
+}

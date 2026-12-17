@@ -65,9 +65,23 @@ expect 0 yamlkit lint .github
 # formats and their machine-readable forms
 contains '"rule"' yamlkit lint --format json examples/messy.yaml
 contains '"ruleId"' yamlkit lint --format sarif examples/messy.yaml
+contains "::warning file=examples/messy.yaml,line=2,col=1::" \
+  yamlkit lint --format github examples/messy.yaml
+contains "examples/messy.yaml" yamlkit lint --list-files examples/messy.yaml
 
-# fmt: check, sort, write, idempotency
+# fmt: check, diff, list, config, sort, write, idempotency
 expect 0 yamlkit fmt --check examples/deployment.yaml
+printf 'b: 2\na: x\n' > "$tmp/before.yaml"
+expect 1 yamlkit fmt --diff --sort --quotes double "$tmp/before.yaml"
+contains '--- a/' yamlkit fmt --diff --sort --quotes double "$tmp/before.yaml"
+contains '+a: "x"' yamlkit fmt --diff --sort --quotes double "$tmp/before.yaml"
+expect 1 yamlkit fmt --list-different --sort "$tmp/before.yaml"
+printf 'format:\n  indent: 2\n  quotes: double\n  sort: true\n' > "$tmp/yamlkit.yml"
+expect 0 yamlkit fmt -w --config "$tmp/yamlkit.yml" "$tmp/before.yaml"
+grep -qx 'a: "x"' "$tmp/before.yaml" || fail "fmt --config did not apply format options"
+printf 'b: 2\na: x\n' > "$tmp/before.yaml"
+expect 0 yamlkit fmt -w --no-sort --config "$tmp/yamlkit.yml" "$tmp/before.yaml"
+grep -qx 'b: 2' "$tmp/before.yaml" || fail "fmt --no-sort did not override config"
 yamlkit fmt --sort examples/unsorted.yaml > "$tmp/sorted.yaml" 2>/dev/null
 contains "a:" cat "$tmp/sorted.yaml"
 expect 0 yamlkit fmt --check --sort "$tmp/sorted.yaml"
@@ -115,7 +129,10 @@ printf '\xef\xbb\xbf---\nname: x\n' > "$tmp/bom.yaml"
 expect 0 yamlkit lint "$tmp/bom.yaml"
 printf 'emoji: 🚀\n' > "$tmp/emoji.yaml"
 expect 0 yamlkit fmt -w "$tmp/emoji.yaml"
-grep -qx 'emoji: 🚀' "$tmp/emoji.yaml" || fail "emoji was not written back"
+# Compare bytes: some grep builds on Windows fail to match astral text even
+# when the file is correct.
+printf 'emoji: 🚀\n' > "$tmp/emoji.expected"
+cmp -s "$tmp/emoji.expected" "$tmp/emoji.yaml" || fail "emoji was not written back"
 
 # comments survive a rewrite, and sorting follows the dictionary
 printf -- 'z: 1\n# about a\na: 2\n' > "$tmp/comments.yaml"
@@ -123,6 +140,11 @@ contains "# about a" yamlkit fmt --sort "$tmp/comments.yaml"
 yamlkit fmt --sort "$tmp/comments.yaml" > "$tmp/comments-sorted.yaml" 2>/dev/null
 # `a` sorts before `z`, so the comment must come first
 head -n 1 "$tmp/comments-sorted.yaml" | grep -q "# about a" || fail "comment did not move with its key"
+
+# new text rules: bad hyphens and a trailing blank line are reported
+printf -- '---\nlist:\n  -  one\n\n' > "$tmp/rules.yaml"
+contains "hyphens" yamlkit lint "$tmp/rules.yaml"
+contains "empty-lines" yamlkit lint "$tmp/rules.yaml"
 
 # machine-readable check and info
 contains '"message"' yamlkit check --schema examples/server.schema.yaml --format json examples/settings.bad.yaml

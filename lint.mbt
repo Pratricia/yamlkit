@@ -34,6 +34,16 @@ pub let rule_catalog : Array[(String, Severity, String)] = [
     "a plain scalar such as `1:30` reads as a base-60 number in YAML 1.1",
   ),
   ("comment-spacing", Warning, "a comment starts with `#` and no space"),
+  (
+    "empty-lines",
+    Warning,
+    "more than two blank lines in a row, or blank lines at the start or end of a file",
+  ),
+  (
+    "hyphens",
+    Warning,
+    "a block sequence entry has more than one space after `-`",
+  ),
   ("multi-document", Info, "the stream holds more than one document"),
   ("parse-error", Error, "the document is not valid YAML"),
 ]
@@ -539,6 +549,92 @@ fn lint_text(
             "comment-spacing",
             config.severity("comment-spacing"),
             "comment should start with `# `",
+          ),
+        )
+      }
+    }
+    if config.severity("hyphens") != Off {
+      let mut dash = 0
+      while dash < chars.length() && chars[dash] == ' ' {
+        dash = dash + 1
+      }
+      if dash < chars.length() &&
+        chars[dash] == '-' &&
+        dash + 1 < chars.length() &&
+        chars[dash + 1] == ' ' {
+        let mut j = dash + 1
+        while j < chars.length() && chars[j] == ' ' {
+          j = j + 1
+        }
+        if j - dash > 2 {
+          diagnostics.push(
+            Diagnostic::new(
+              file,
+              line_no,
+              dash + 2,
+              "hyphens",
+              config.severity("hyphens"),
+              "too many spaces after `-`; use one",
+            ),
+          )
+        }
+      }
+    }
+  }
+  // Runs of blank lines.  A blank line inside a block scalar is content, so a
+  // run that touches one is left alone.
+  if config.severity("empty-lines") != Off {
+    let mut i = 0
+    let mut seen_content = false
+    while i < lines.length() {
+      if lines[i].trim().length() > 0 {
+        seen_content = true
+        i = i + 1
+        continue
+      }
+      let start = i
+      let mut in_block = false
+      while i < lines.length() && lines[i].trim().length() == 0 {
+        if block_lines.contains(i + 1) {
+          in_block = true
+        }
+        i = i + 1
+      }
+      let count = i - start
+      if in_block {
+        continue
+      }
+      if !seen_content {
+        diagnostics.push(
+          Diagnostic::new(
+            file,
+            1,
+            1,
+            "empty-lines",
+            config.severity("empty-lines"),
+            "blank line at the start of the file",
+          ),
+        )
+      } else if i >= lines.length() {
+        diagnostics.push(
+          Diagnostic::new(
+            file,
+            start + 1,
+            1,
+            "empty-lines",
+            config.severity("empty-lines"),
+            "blank line at the end of the file",
+          ),
+        )
+      } else if count > 2 {
+        diagnostics.push(
+          Diagnostic::new(
+            file,
+            start + 1,
+            1,
+            "empty-lines",
+            config.severity("empty-lines"),
+            "too many consecutive blank lines (\{count} > 2)",
           ),
         )
       }

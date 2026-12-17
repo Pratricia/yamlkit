@@ -11,8 +11,9 @@
    text pass: the contents are data, not YAML.
 
 Every diagnostic has a file, a 1-based line, a 1-based column, a rule name, a
-severity and a message. `--format json` and `--format sarif` expose the same
-data to other tools.
+severity and a message. `--format json`, `--format sarif` and `--format github`
+expose the same data to other tools; `github` prints workflow annotations such
+as `::warning file=...,line=...,col=...::[rule] message`.
 
 Default severities are listed below. `yamlkit.yml` can change any of them to
 `off`, `info`, `warning` or `error`.
@@ -168,6 +169,51 @@ accepted.
 ```
 
 Fixed by `--fix`.
+
+## empty-lines (warning)
+
+More than two blank lines in a row, or a blank line at the very start or end of
+the file. Long runs of blank lines push related keys off one screen and hide
+accidental deletions; blank lines at the edges are noise in every diff.
+
+```yaml
+# bad
+---
+a: 1
+
+
+
+b: 2
+
+# good
+---
+a: 1
+
+b: 2
+```
+
+Blank lines inside a block scalar are content and are never reported or
+counted. Not fixed automatically: removing a blank line changes the line
+numbers a reviewer may be looking at.
+
+## hyphens (warning)
+
+A block sequence entry has more than one space after `-`. One space is the
+conventional indent, and extra spaces make sibling entries line up differently
+from their keys.
+
+```yaml
+# bad
+list:
+  -  one
+
+# good
+list:
+  - one
+```
+
+Not fixed automatically, because a file that aligns nested content under the
+`-` on purpose would be rewritten in more places than the flag points at.
 
 ## multi-document (info)
 

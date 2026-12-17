@@ -65,6 +65,7 @@ than hidden.
 | File | Responsibility | Depends on |
 |---|---|---|
 | `diagnostic.mbt` | `Severity`, `Diagnostic`, sorting, text/JSON/SARIF | core |
+| `unidiff.mbt` | line split, LCS edit script, unified diff for `fmt --diff` | core |
 | `lint.mbt` | rule catalog, event-stream walker, text rules, `fix_source` | `community/yaml` |
 | `path.mbt` | path grammar: keys, indexes, quoted keys, `*`, `$` | core |
 | `node_ops.mbt` | `select/get/set/unset`, `merge`, `diff`, stats, JSON projection, alias resolution | `moonyaml` |
@@ -74,7 +75,7 @@ than hidden.
 | `stream.mbt` | parse/emit/replace documents in a multi-document stream | `moonyaml` |
 | `schema.mbt` | JSON Schema subset over `@json.Json` | core `json` |
 | `gen.mbt` | MoonBit struct inference from a sample tree | `moonyaml` |
-| `cli.mbt` | argument parsing, subcommands, configuration, exit codes | all of the above |
+| `cli.mbt` | argument parsing, subcommands, `yamlkit.yml` lint and format options, output renderers (text/JSON/SARIF/GitHub), exit codes | all of the above |
 | `cmd/yamlkit/main.mbt` | `@env.args()` → `run` → `@env.exit` | `cli.mbt` |
 
 The executable holds no logic. Every command is a function of
@@ -188,16 +189,37 @@ to exactly one value or nothing; `get` exits `1` for nothing.
 
 ### Diagnostics
 
-`file:line:column: [severity] rule: message` is the text form; the JSON and
-SARIF forms carry the same fields. Line and column are 1-based, matching what
-editors show.
+`file:line:column: [severity] rule: message` is the text form; the JSON, SARIF
+and GitHub forms carry the same fields. Line and column are 1-based, matching
+what editors show. The GitHub renderer escapes `%`, `\r` and `\n` in messages
+and `:`, `,` in file properties, following the workflow-command escaping
+rules, so a path or message cannot split an annotation.
+
+### Read-only formatting modes
+
+`fmt --check`, `--diff` and `--list-different` share one path: compute the
+formatted text, compare it with the input, report and set the exit code; they
+never call `write_source`. `--diff` prints a standard unified diff with three
+lines of context from `unidiff.mbt`. The edit script is an LCS table; inputs
+over four million cells degrade to a whole-file delete/add pair, which is
+still a valid unified diff. The output is not coloured, so it pastes cleanly
+into CI logs and patches.
+
+### Configuration precedence
+
+`lint` and `fmt` call `config_path`: `--config FILE` wins; otherwise
+`yamlkit.yml` is used if it exists in the working directory; otherwise
+defaults apply. An explicit missing `--config` is exit `2`, while an absent
+auto-discovered file is not an error. For `fmt`, flags override the file one
+field at a time, and `--no-sort` exists so `format.sort: true` can be turned
+off for one invocation.
 
 ## Tests
 
 | Group | What it pins down |
 |---|---|
-| `yamlkit_test.mbt` | every rule, block-scalar exemption, CRLF, paths, all mutations, merge, diff, formatting + idempotency + ordering, comments, multi-document editing, aliases, schema, codegen, renderers |
-| `cli_wbtest.mbt` | `run` with real argument arrays: exit codes and the files it writes, including `--document` and multi-document safety |
+| `yamlkit_test.mbt` | every rule, block-scalar exemption, CRLF, paths, all mutations, merge, diff, formatting + idempotency + ordering, comments, multi-document editing, aliases, schema, codegen, renderers, unified diff, format config |
+| `cli_wbtest.mbt` | `run` with real argument arrays: exit codes and the files it writes, including `--document`, multi-document safety, `fmt --diff`/`-l`/`--config`, GitHub annotations and `--list-files` |
 | `README.mbt.md` | the example in the README actually compiles and passes |
 | `scripts/smoke.sh` | the same commands against a real binary, in a shell |
 

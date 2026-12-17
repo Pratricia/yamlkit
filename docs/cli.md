@@ -26,8 +26,8 @@ order. A directory with no YAML files is a usage error (`2`).
 ## lint
 
 ```text
-yamlkit lint [--config FILE] [--format text|json|sarif]
-             [--min-severity LEVEL] [--fix] [-q] FILE...
+yamlkit lint [--config FILE] [--format text|json|sarif|github]
+             [--min-severity LEVEL] [--fix] [--list-files] [-q] FILE...
 ```
 
 | Flag | Meaning |
@@ -36,11 +36,13 @@ yamlkit lint [--config FILE] [--format text|json|sarif]
 | `--format text` | `file:line:column: [severity] rule: message` (default) |
 | `--format json` | array of objects, one per finding |
 | `--format sarif` | SARIF 2.1.0 for GitHub code scanning |
+| `--format github` | one GitHub Actions annotation per finding |
 | `--min-severity LEVEL` | hide findings below `info`, `warning` or `error` |
 | `--max-severity LEVEL` | alias kept for the first release |
 | `-q`, `--quiet` | only errors |
 | `--strict` | show info findings too |
 | `--fix` | repair the safe findings in place, then report the rest |
+| `--list-files` | print the files the paths expand to and exit `0` |
 
 `--fix` rewrites the file only when something changed. It fixes line endings,
 trailing whitespace outside block scalars, the final newline, `# ` before
@@ -50,13 +52,14 @@ comment text and a missing `---`. See [rules.md](rules.md).
 
 ```text
 yamlkit fmt [--indent N] [--layout block|flow|auto]
-            [--quotes minimal|single|double] [--sort]
-            [--check] [-w|--write] FILE...
+            [--quotes minimal|single|double] [--sort|--no-sort]
+            [--config FILE] [--check] [--diff|-d] [--list-different|-l]
+            [-w|--write] FILE...
 ```
 
 | Flag | Meaning |
 |---|---|
-| `--indent N` | spaces per level (default 2) |
+| `--indent N` | spaces per level (default 2, or `format.indent`) |
 | `--layout block` | block collections |
 | `--layout flow` | flow collections, one line |
 | `--layout auto` | keep the collection's own layout (default) |
@@ -64,11 +67,18 @@ yamlkit fmt [--indent N] [--layout block|flow|auto]
 | `--quotes single` | single-quote every string |
 | `--quotes double` | double-quote every string |
 | `--sort` | sort mapping keys |
+| `--no-sort` | keep key order even if the config file sorts |
+| `--config FILE` | read `format` options from FILE |
 | `--check` | print files that would change, exit `1` |
+| `--diff`, `-d` | print a unified diff of each file that would change, exit `1` |
+| `--list-different`, `-l` | print paths that would change, exit `1` |
 | `-w`, `--write` | rewrite files in place |
 
-Without `--check` or `-w`, the formatted document goes to stdout. Formatting
-is idempotent and keeps comments.
+Without a read-only flag or `-w`, the formatted document goes to stdout.
+`--check`, `--diff` and `--list-different` never write to disk; a file that is
+already formatted produces no output. Formatting is idempotent and keeps
+comments. Explicit flags override values from `yamlkit.yml` (`--no-sort`
+turns off `format.sort: true`).
 
 ## get
 
@@ -204,7 +214,9 @@ Prints the library version, which a test keeps in step with `moon.mod`.
 
 ## Configuration file
 
-`--config` takes a YAML file:
+`lint` and `fmt` read `yamlkit.yml` from the working directory when it exists,
+and `--config FILE` selects another file (and skips auto-discovery). One file
+can configure both commands:
 
 ```yaml
 max-line-length: 100
@@ -212,8 +224,16 @@ rules:
   key-order: off
   truthy: error
   sexagesimal: off
+format:
+  indent: 2
+  layout: auto
+  quotes: minimal
+  sort: true
 ```
 
-Values are `off`, `info`, `warning` or `error`. `true` keeps the default and
-`false` silences the rule. Unknown rule names are ignored, so a config written
-for a newer release still works.
+Under `rules`, values are `off`, `info`, `warning` or `error`; `true` keeps the
+default and `false` silences the rule. Unknown rule names are ignored, so a
+config written for a newer release still works. Under `format`, the keys match
+the `fmt` flags: `indent` (number), `layout`, `quotes` and `sort` (boolean).
+Command-line flags win over the file. A `--config` path that cannot be read is
+an error (`2`); auto-discovered `yamlkit.yml` is only read when present.

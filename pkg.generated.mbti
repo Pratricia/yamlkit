@@ -27,6 +27,8 @@ pub fn fix_source(LintConfig, String, String) -> (String, Array[Diagnostic])
 
 pub fn format_node(@moonyaml.Node, @moonyaml.Style) -> @moonyaml.Node
 
+pub fn format_options_from_yaml(String) -> FormatOptions
+
 pub fn format_source(String, @moonyaml.Style) -> String raise @moonyaml.Refused
 
 pub fn generate_types(@moonyaml.Node, String) -> String
@@ -83,6 +85,8 @@ pub fn to_json_text(@moonyaml.Node, Int32) -> String
 
 pub fn to_yaml(@moonyaml.Node) -> String
 
+pub fn unified_diff(String, String, String) -> String
+
 pub fn unset_path(@moonyaml.Node, Array[Segment]) -> @moonyaml.Node
 
 pub fn validate_schema(@json.Json, @json.Json) -> Array[SchemaIssue]
@@ -116,6 +120,14 @@ pub(all) enum DiffOp {
   Removed(String, @moonyaml.Node)
   Changed(String, @moonyaml.Node, @moonyaml.Node)
 }
+
+pub(all) struct FormatOptions {
+  mut indent : Int32
+  mut layout : String
+  mut quotes : String
+  mut sort : Bool
+}
+pub fn FormatOptions::new() -> Self
 
 pub(all) struct GeneratedStruct {
   name : String
