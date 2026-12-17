@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.1.9 — 2026-12-17
+
+Following a second look at mature YAML tools — their remaining features, their
+test suites and their security fixes (`docs/comparison.md`, `docs/testing.md`,
+`SECURITY.md`):
+
+- **Per-rule option objects in `yamlkit.yml`** (yamllint style):
+  `line-length` accepts `max` and `level`; `empty-lines` accepts `max`,
+  `max-start`, `max-end`; `hyphens` accepts `max-spaces-after`. Existing
+  severity shorthand keeps working.
+- **Configuration files are validated.** Invalid YAML, a non-mapping top
+  level, or a wrong type for a known field (`max-line-length`, `rules`,
+  `format` and its fields) now prints the field name and exits `2` from
+  `lint` and `fmt` instead of silently using defaults. `--no-config` skips
+  discovery and `--config` entirely (Prettier-style).
+- **New lint rule `non-printable` (error)** for control characters YAML 1.2
+  forbids: C0 controls other than tab/LF/CR, DEL, and C1 controls other than
+  NEL. The parser accepts them silently; the rule runs on every line,
+  including block scalars, and reports the column and code point.
+- **Alias-bomb protection.** `resolve_aliases` now bounds expansion to 64
+  alias hops and 200,000 visited nodes in addition to cycle detection, so
+  `get --json`, `diff --json` and `gen` stay finite on "billion laughs"
+  documents (the same class of limit yamlfmt/go-yaml tests).
+- **Symlink-safe filesystem access.** Directory walks skip symbolic links;
+  in-place writes (`fmt -w`, `lint --fix`, `set -i`, `unset -i`, `merge -i`)
+  refuse symlinks and non-regular files with exit `2` (the class of issue yq
+  fixed for `--inplace`).
+- **Conformance tests** (`conformance_test.mbt`): formatting preserves the
+  JSON value over a YAML-shape corpus, formatting is idempotent across three
+  profiles, directives and explicit keys parse, control characters are
+  caught, alias bombs and 119-hop chains stay bounded, per-rule config options
+  and config errors are covered.
+- **Docs and CI:** `SECURITY.md` records the threat model and reporting
+  channel; `docs/testing.md` maps the test groups to yamllint, yamlfmt,
+  yaml-language-server and Prettier; `docs/comparison.md` summarizes their
+  testing and security practices. CI now has `permissions: contents: read`,
+  `persist-credentials: false`, commit-SHA-pinned actions, timeouts and a
+  concurrency group; Dependabot keeps action pins updated.
+- 106 tests (up from 96): the new conformance group plus CLI tests for
+  `--no-config` and invalid configuration; `scripts/smoke.sh` checks symlink
+  refusal, control characters, per-rule config and invalid config.
+
 ## 0.1.8 — 2026-12-17
 
 Following a comparison with mature YAML tools in other languages (yamllint,

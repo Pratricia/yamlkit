@@ -19,7 +19,7 @@ Upstream licence texts are in the respective repositories and in the
 
 ## What is original here
 
-The tool layer is original work: the 17 lint rules and their documentation,
+The tool layer is original work: the 18 lint rules and their documentation,
 the path grammar and tree mutations, the formatting profiles, the comment
 reattachment pass, multi-document stream handling, the JSON Schema subset
 validator, the MoonBit type generator, the diagnostic renderers, the CLI, and

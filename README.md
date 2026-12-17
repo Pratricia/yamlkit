@@ -5,7 +5,7 @@
 A YAML toolkit for MoonBit: lint, format, query, edit, merge, diff, schema
 check and code generation, behind one small CLI and one small library.
 
-中文说明：[README.zh-CN.md](README.zh-CN.md) · 验收对照：[docs/acceptance.md](docs/acceptance.md) · 成熟工具对标：[docs/comparison.md](docs/comparison.md)
+中文说明：[README.zh-CN.md](README.zh-CN.md) · 验收对照：[docs/acceptance.md](docs/acceptance.md) · 成熟工具对标：[docs/comparison.md](docs/comparison.md) · 测试方法：[docs/testing.md](docs/testing.md) · 安全说明：[SECURITY.md](SECURITY.md)
 
 MoonBit already has eight YAML parsers. It has almost no YAML **tooling**.
 `yamlkit` is the tooling: it stands on the two best parsers instead of writing
@@ -13,10 +13,10 @@ a ninth one.
 
 ## Status
 
-- 95 unit/CLI tests and one README doctest, all passing
+- 105 unit/CLI tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
-- published on mooncakes.io as `Pratricia/yamlkit@0.1.8`
+- published on mooncakes.io as `Pratricia/yamlkit@0.1.9`
 
 ## Why another YAML project
 
@@ -96,7 +96,7 @@ moon run cmd/yamlkit --target wasm -- --help
 
 | Command | What it does |
 |---|---|
-| `lint` | 17 rules over the text and the event stream; `--fix` repairs the safe ones |
+| `lint` | 18 rules over the text and the event stream; `--fix` repairs the safe ones |
 | `fmt` | normalise layout, quoting and key order, **keeping comments**; `--diff` / `-l` dry runs |
 | `get` | read the value at a path, as YAML, JSON or raw text; `--document N` |
 | `set` | write the value at a path, creating what is missing; `--document N` |
@@ -333,6 +333,7 @@ examples/deployment.yaml: documents=1 nodes=52 mappings=13 sequences=3 scalars=3
 | `comment-spacing` | warning | a comment starts with `#` and no space |
 | `empty-lines` | warning | more than two blank lines in a row, or blank lines at the start or end |
 | `hyphens` | warning | a block sequence entry has more than one space after `-` |
+| `non-printable` | error | a line contains a control character YAML 1.2 forbids |
 | `multi-document` | info | the stream holds more than one document |
 | `parse-error` | error | the document does not parse |
 
@@ -350,7 +351,14 @@ max-line-length: 100
 rules:
   key-order: off
   truthy: error
-  sexagesimal: off
+  line-length:
+    level: warning
+    max: 80
+  empty-lines:
+    max: 1
+    max-start: 1
+  hyphens:
+    max-spaces-after: 2
 format:
   indent: 2
   layout: auto
@@ -359,11 +367,15 @@ format:
 ```
 
 `lint` and `fmt` read `yamlkit.yml` from the working directory automatically
-when it exists; `--config FILE` selects another file. A rule is set to `off`,
-`info`, `warning` or `error`; `true` leaves the default and `false` silences
-it. `format` keys mirror the `fmt` flags (`indent`, `layout`, `quotes`,
-`sort`), and command-line flags override the file — `--no-sort` turns off
-`format.sort: true` for one run.
+when it exists; `--config FILE` selects another file and `--no-config` ignores
+configuration entirely. A rule is set to `off`, `info`, `warning` or `error`,
+or to an object with `level` plus options (`line-length.max`,
+`empty-lines.max/max-start/max-end`, `hyphens.max-spaces-after`). `true`
+leaves the default and `false` silences it. `format` keys mirror the `fmt`
+flags (`indent`, `layout`, `quotes`, `sort`), and command-line flags override
+the file — `--no-sort` turns off `format.sort: true` for one run. A config
+that is not valid YAML or has a wrong type for a known field exits `2` and
+names the field instead of silently running with defaults.
 
 ## In CI
 
@@ -411,9 +423,10 @@ test "README example" {
 ```
 
 The public surface is small on purpose: `LintConfig` / `lint_source` /
-`fix_source`, `parse_path` / `get_path` / `set_path` / `unset_path` /
-`select_path`, `merge_nodes`, `diff_nodes`, `format_source`,
-`validate_schema`, `generate_types`, and the `Diagnostic` renderers.
+`fix_source`, `config_error` / `config_from_yaml`, `parse_path` / `get_path` /
+`set_path` / `unset_path` / `select_path`, `merge_nodes`, `diff_nodes`,
+`format_source`, `unified_diff`, `validate_schema`, `generate_types`, and the
+`Diagnostic` renderers.
 
 ## Design notes
 
@@ -456,6 +469,14 @@ nothing.
 **Exit codes carry meaning.** `0` clean, `1` findings/difference, `2` usage or
 I/O, so `lint` and `diff` drop into a pipeline without a wrapper.
 
+**Untrusted input is bounded.** There is no network client, subprocess,
+environment lookup or expression evaluator. Alias expansion stops after 64
+hops or 200,000 visited nodes, so a "billion laughs" document cannot exhaust
+memory in `get --json`, `diff --json` or `gen`. Directory walks skip
+symlinks, and in-place writes refuse symlinks and non-regular files with exit
+`2`. Config files are validated before use. `SECURITY.md` states the full
+threat model and its limits.
+
 ## Limits
 
 - Schema support is the subset listed above, not the full JSON Schema.
@@ -467,7 +488,9 @@ I/O, so `lint` and `diff` drop into a pipeline without a wrapper.
 - A standalone comment inside a multi-line flow collection is not reattached,
   and an edit drops a comment that sits after the last node of a document
   (`fmt` keeps it).
-
+- There is no input-size or timeout limit; deeply nested or very large input
+  can still consume parser memory and CPU. In-place writes are direct, not
+  atomic (the current file API has no rename).
 - `merge` is defined for single-document files; it refuses a stream.
 - No language server. That is a separate project, and pretending otherwise
   would be a promise this repository does not keep.
@@ -489,6 +512,7 @@ yamlkit/
   schema.mbt         JSON Schema subset
   gen.mbt            MoonBit type generation
   yamlkit_test.mbt   library tests
+  conformance_test.mbt  spec-shaped properties: semantic preservation, limits
   cli_wbtest.mbt     CLI tests: exit codes and files written
   cmd/yamlkit/       the executable
   examples/          inputs used by the docs and the CI smoke test
@@ -496,7 +520,9 @@ yamlkit/
   docs/cli.md        every flag
   docs/design.md     layers, data flow, contracts, limits
   docs/comparison.md what mature YAML tools do and what yamlkit adopted
+  docs/testing.md    test groups and how they map to mature YAML tools
   docs/acceptance.md how each acceptance criterion is evidenced
+  SECURITY.md        threat model, resource limits, reporting a vulnerability
   THIRD_PARTY.md     dependency licences and how they are used
   README.zh-CN.md    Chinese overview and quick start
   scripts/           README sync and end-to-end smoke test
@@ -517,6 +543,11 @@ semantics, diff operations (including document positions), formatting
 reattachment, multi-document editing, directory expansion, schema validation,
 code generation, unified diff (context, insertion, deletion, missing final
 newline), format configuration, GitHub annotations and the renderers.
+`conformance_test.mbt` adds property-style checks over a YAML-shape corpus:
+formatting preserves the JSON value, formatting is idempotent across
+profiles, control characters are reported, alias bombs and deep alias chains
+stay bounded, and per-rule config options behave. `docs/testing.md` explains
+the groups and how to add a test.
 
 A second group drives the CLI itself — `run` with real argument arrays — and
 asserts the exit codes (`0` clean, `1` findings/difference, `2` misuse) and the
@@ -553,8 +584,9 @@ YAML toolkit.
 
 What only `yamlkit` does in this ecosystem:
 
-- lint with 17 rules, severities, a YAML configuration file, text/JSON/SARIF/
-  GitHub output, `--list-files` and a conservative `--fix`
+- lint with 18 rules, severities, per-rule options in a checked YAML config
+  file, text/JSON/SARIF/GitHub output, `--list-files` and a conservative
+  `--fix`
 - format with indent / layout / quoting / key-sort profiles, `--check`,
   `--diff` and `--list-different`, idempotency, and standalone comments
   reattached — the underlying parser drops comments the formatter still has
@@ -589,27 +621,32 @@ a toolkit, which is the split those projects chose not to make.
 
 ### Scope
 
-In: 17 lint rules with text/JSON/SARIF/GitHub output, `--list-files` and
-`--fix`; formatting with indent/layout/quoting/key-sort profiles plus
-`--check`, `--diff` and `--list-different` read-only modes; shared `yamlkit.yml`
-configuration with auto-discovery and CLI override; a comment reattachment
-pass so standalone comments survive rewrites and move with sorted keys;
-path-based get, set, unset with wildcards and `--document`; whole-stream
-editing that never drops a document; deep merge; structural diff (text and
-JSON, by document); schema check over a practical JSON Schema subset; MoonBit
-code generation; shape statistics; a test suite and CI on three operating
-systems.
+In: 18 lint rules with text/JSON/SARIF/GitHub output, per-rule options
+(`line-length`, `empty-lines`, `hyphens`), strict config validation,
+`--list-files`, `--no-config` and `--fix`; formatting with
+indent/layout/quoting/key-sort profiles plus `--check`, `--diff` and
+`--list-different` read-only modes; shared `yamlkit.yml` configuration with
+auto-discovery and CLI override; a comment reattachment pass so standalone
+comments survive rewrites and move with sorted keys; path-based get, set,
+unset with wildcards and `--document`; whole-stream editing that never drops a
+document; deep merge; structural diff (text and JSON, by document); schema
+check over a practical JSON Schema subset; MoonBit code generation; shape
+statistics; bounded alias expansion, symlink-safe writes, a security policy,
+property-based conformance tests and CI on three operating systems.
 
 Out: a new YAML parser, a language server, full JSON Schema, YAML 1.1-only
 features.
 
 ### Verification
 
-- `moon check --deny-warn`, `moon fmt` clean; 95 tests plus a README doctest, 96 in total.
+- `moon check --deny-warn`, `moon fmt` clean; 105 tests plus a README doctest, 106 in total.
 - `examples/` are exercised by the CI smoke test: lint, `--fix`, format
-  idempotency, get/set/merge/diff/check/gen.
-- CI runs on Linux, macOS and Windows, plus a native binary job.
+  idempotency, get/set/merge/diff/check/gen; the smoke script also checks
+  symlink refusal, control characters, per-rule config and invalid config.
+- CI runs on Linux, macOS and Windows, plus a native binary job, with
+  read-only token permissions and SHA-pinned actions.
 - Every feature above is reachable from the CLI shown in this README.
+- Security and testing notes: `SECURITY.md`, `docs/testing.md`.
 
 ### AI disclosure
 
@@ -625,10 +662,10 @@ published APIs, with licences recorded below.
 |---|---|
 | 01 MoonBit-first | every line of implementation is MoonBit; no wrappers around another language's binary |
 | 02 public repo, steady commits | <https://github.com/Pratricia/yamlkit> |
-| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 96 tests, CI |
+| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 106 tests, CI |
 | 04 substantial addition | new published toolkit; the three existing YAML CLIs convert, demo or check one domain (table above) |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
-| 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md`, `docs/comparison.md` and `#proposal` above |
+| 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md`, `docs/comparison.md`, `docs/testing.md`, `SECURITY.md` and `#proposal` above |
 
 ## License
 

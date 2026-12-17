@@ -20,10 +20,10 @@ yamlkit 不写第 9 个解析器，而是构建在 `moonbitstack/moonyaml` 的 N
 
 ## 状态
 
-- 96 个测试（95 个单元/CLI + 1 个 README doctest），全部通过
+- 106 个测试（105 个单元/CLI/一致性测试 + 1 个 README doctest），全部通过
 - `moon check --deny-warn`、`moon fmt` 干净
 - GitHub Actions：Linux / macOS / Windows + native 二进制安装运行
-- mooncakes.io：`Pratricia/yamlkit@0.1.8`
+- mooncakes.io：`Pratricia/yamlkit@0.1.9`
 
 ## 安装
 
@@ -47,7 +47,7 @@ moonrun _build/wasm/debug/build/cmd/yamlkit/yamlkit.wasm -- --help
 
 | 命令 | 作用 |
 |---|---|
-| `lint` | 17 条规则 + 严重级别 + `yamlkit.yml`；text/JSON/SARIF/GitHub；`--list-files`；`--fix` 安全修复 |
+| `lint` | 18 条规则 + 严重级别 + 按规则选项的 `yamlkit.yml`（配置错误报错退出 2）；text/JSON/SARIF/GitHub；`--list-files`；`--fix` 安全修复；`--no-config` |
 | `fmt` | 缩进/布局/引号/键排序，保留注释，幂等；`--check` / `--diff` / `-l` 只读检查可进 CI |
 | `get` / `set` / `unset` | 路径读写：key、`[n]`、引号 key、`*` 通配、`$`；`--document N` 选择多文档 |
 | `merge` | 深合并；数组可 `--append-arrays` |
@@ -99,11 +99,12 @@ moon run cmd/yamlkit --target wasm -- gen --name Deploy examples/deployment.yaml
 | 标准 | 证据 |
 |---|---|
 | MoonBit 为主 | 全部实现为 MoonBit |
-| 仓库公开、提交可追踪 | 公开仓库，持续提交，`v0.1.0` … `v0.1.8` |
-| 可运行 | README、`examples/`、`scripts/smoke.sh`、96 个测试、三系统 CI |
+| 仓库公开、提交可追踪 | 公开仓库，持续提交，`v0.1.0` … `v0.1.9` |
+| 可运行 | README、`examples/`、`scripts/smoke.sh`、106 个测试、三系统 CI |
 | 工作有效 | 新项目，非重复/拆分；同类项目对照见英文 README |
 | 开源合规 | Apache-2.0；依赖许可证见 [THIRD_PARTY.md](THIRD_PARTY.md) |
 | AI 可解释 | README `#proposal` 的 AI disclosure；`docs/design.md` 说明分层、契约与边界 |
+| 安全与测试 | [SECURITY.md](SECURITY.md) 威胁模型与资源上限；[docs/testing.md](docs/testing.md) 测试分组；CI 只读权限 + SHA 固定 action |
 
 更细的证据和复现命令见 [docs/acceptance.md](docs/acceptance.md)。
 
@@ -113,7 +114,9 @@ moon run cmd/yamlkit --target wasm -- gen --name Deploy examples/deployment.yaml
 - [docs/rules.md](docs/rules.md) — 每条 lint 规则
 - [docs/cli.md](docs/cli.md) — 每个子命令与参数
 - [docs/design.md](docs/design.md) — 分层、数据流、契约、边界
-- [docs/comparison.md](docs/comparison.md) — 与 yamllint / yamlfmt / gofmt / prettier / yq / yaml-language-server 的对标
+- [docs/comparison.md](docs/comparison.md) — 与 yamllint / yamlfmt / gofmt / prettier / yq / yaml-language-server 的功能、测试与安全对标
+- [docs/testing.md](docs/testing.md) — 测试分组、性质测试与如何新增测试
+- [SECURITY.md](SECURITY.md) — 威胁模型、资源上限、漏洞报告
 - [docs/acceptance.md](docs/acceptance.md) — 验收对照
 - [THIRD_PARTY.md](THIRD_PARTY.md) — 依赖许可证与使用方式
 - [CHANGELOG.md](CHANGELOG.md) — 版本记录
