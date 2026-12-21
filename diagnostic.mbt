@@ -86,17 +86,35 @@ pub fn Diagnostic::to_text(self : Diagnostic) -> String {
 }
 
 ///|
-/// Escape a string so it can sit between two double quotes in JSON.
+/// Escape a string so it can sit between two double quotes in JSON.  JSON
+/// forbids every U+0000–U+001F character unescaped, not just the common
+/// whitespace ones.
 pub fn json_escape(s : StringView) -> String {
   let buf = StringBuilder()
+  let hex : Array[Char] = [
+    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f',
+  ]
   for c in s {
-    match c {
-      '"' => buf.write_string("\\\"")
-      '\\' => buf.write_string("\\\\")
-      '\n' => buf.write_string("\\n")
-      '\r' => buf.write_string("\\r")
-      '\t' => buf.write_string("\\t")
-      _ => buf.write_char(c)
+    let code = c.to_int()
+    if code < 0x20 {
+      match code {
+        0x08 => buf.write_string("\\b")
+        0x09 => buf.write_string("\\t")
+        0x0A => buf.write_string("\\n")
+        0x0C => buf.write_string("\\f")
+        0x0D => buf.write_string("\\r")
+        _ => {
+          buf.write_string("\\u00")
+          buf.write_char(hex[code / 16 % 16])
+          buf.write_char(hex[code % 16])
+        }
+      }
+    } else {
+      match c {
+        '"' => buf.write_string("\\\"")
+        '\\' => buf.write_string("\\\\")
+        _ => buf.write_char(c)
+      }
     }
   }
   buf.to_string()

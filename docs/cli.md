@@ -11,7 +11,7 @@ one of three exit codes:
 |---|---|
 | `0` | clean, or the requested result |
 | `1` | findings, or the files differ |
-| `2` | bad usage, or a file could not be read or written |
+| `2` | bad usage (unknown flag/value, wrong argument count, invalid `--document`), or a file could not be read or written |
 
 `-h` / `--help` works on every command. Flags accept both `--flag value` and
 `--flag=value`.
@@ -68,7 +68,7 @@ yamlkit fmt [--indent N] [--layout block|flow|auto]
 |---|---|
 | `--indent N` | spaces per level (default 2, or `format.indent`) |
 | `--layout block` | block collections |
-| `--layout flow` | flow collections, one line |
+| `--layout flow` | inline collections where every child fits on one line; collections with block/multi-line scalars or nested standalone comments stay block (and plain scalars that would change meaning in flow are quoted) |
 | `--layout auto` | keep the collection's own layout (default) |
 | `--quotes minimal` | quote only when YAML requires it (default) |
 | `--quotes single` | single-quote every string |
@@ -86,7 +86,9 @@ Without a read-only flag or `-w`, the formatted document goes to stdout.
 `--check`, `--diff` and `--list-different` never write to disk; a file that is
 already formatted produces no output. Formatting is idempotent and keeps
 comments. Explicit flags override values from `yamlkit.yml` (`--no-sort`
-turns off `format.sort: true`).
+turns off `format.sort: true`). `--indent` must be an integer of at least 1;
+`--layout` must be `auto`, `block` or `flow`; `--quotes` must be `minimal`,
+`single` or `double`; other values exit `2`.
 
 ## get
 
@@ -99,14 +101,18 @@ yamlkit get <path> <file> [--json|--yaml|--raw] [--format F]
 |---|---|
 | `--yaml` | print the value as YAML (default) |
 | `--json` | print the value as JSON |
-| `--raw` | print a string scalar without quotes |
-| `--format F` | same as the three flags above |
+| `--raw` | print a scalar without quotes; collections are rejected with exit `2` |
+| `--format F` | same as the three flags above (`yaml`, `json`, `raw`) |
 | `--all` | print every match of a wildcard path |
-| `--document N` | read document N of a stream (0-based, default 0) |
-| `--indent N` | JSON indentation (default 2) |
+| `--document N` | read document N of a stream (0-based, default 0); non-negative integer |
+| `--indent N` | JSON indentation (default 2); non-negative integer |
+
 
 Exit `1` when the path matches nothing. A path without a wildcard must match
-exactly one value.
+exactly one value. Path segments containing `.`, `[`, `]`, spaces, quotes or
+backslashes are written in quotes; double-quoted keys accept `\n`, `\t`, `\r`,
+`\"` and `\\`. `$[""]` and `""` address an empty-string key. `--format` only
+accepts `yaml`, `json` and `raw`.
 
 ## set
 
@@ -130,8 +136,13 @@ yamlkit unset <path> <file> [-i|--in-place] [--document N]
 
 Removes a mapping entry or a sequence item. A path that does not exist is not
 an error; the document is returned unchanged. A mapping that becomes empty
-stays behind as `{}`: "empty" and "absent" mean different things to the next
-reader, so the choice is left to you.
+stays behind as `{}` (and an emptied sequence as `[]`): "empty" and "absent"
+mean different things to the next reader, so the choice is left to you.
+
+`set` and `unset` accept `*` in a path. `set 'items[*].x' 9` writes `x` in
+every item; `unset 'items[*].x'` removes it from every item; a wildcard as the
+last segment replaces every child (`set`) or empties the collection
+(`unset`).
 
 ## merge
 
@@ -140,7 +151,9 @@ yamlkit merge [--append-arrays] [-i|--in-place] <base> <overlay...>
 ```
 
 Mappings merge recursively and later files win. Sequences are replaced unless
-`--append-arrays` is given. With `-i`, the result goes back into `<base>`.
+`--append-arrays` is given; then overlay items not already present in the
+result (compared by JSON value) are appended, while duplicates already in the
+base stay as written. With `-i`, the result goes back into `<base>`.
 
 Merge is defined for single-document files. A file that holds a stream is
 refused with exit `2` instead of silently merging only its first document.
@@ -247,16 +260,19 @@ format:
 ```
 
 Under `rules`, a value is a severity (`off`, `info`, `warning`, `error`) or an
-object with `level` plus the rule's options: `line-length` takes `max`;
-`empty-lines` takes `max`, `max-start`, `max-end`; `hyphens` takes
-`max-spaces-after`. `true` keeps the default and `false` silences the rule.
-Unknown rule names are ignored, so a config written for a newer release still
-works. Under `format`, the keys match the `fmt` flags: `indent` (number),
-`layout`, `quotes` and `sort` (boolean). Command-line flags win over the file;
-`--no-config` ignores both the file and `--config`.
+object with `level` plus the rule's options: `line-length` takes a positive
+integer `max`; `empty-lines` takes non-negative integers `max`, `max-start`,
+`max-end`; `hyphens` takes non-negative integer `max-spaces-after`. `true`
+keeps the default and `false` silences the rule. Unknown rule names are
+ignored, so a config written for a newer release still works. Under `format`,
+the keys match the `fmt` flags: `indent` (positive integer), `layout`
+(`auto`, `block` or `flow`), `quotes` (`minimal`, `single` or `double`) and
+`sort` (boolean). Command-line flags win over the file; `--no-config` ignores
+both the file and `--config`.
 
-A config that is not valid YAML, or a known key with the wrong type (for
-example `format.sort: maybe` or `rules: 3`), is reported on stderr with the
+A config that is not valid YAML, a known key with the wrong type, an unknown
+severity name (for example `truthy: errorr`), an out-of-range option, an
+invalid `layout`/`quotes` or `indent` below 1 is reported on stderr with the
 field name and exits `2`; `lint` and `fmt` do not silently run with defaults.
 A `--config` path that cannot be read is also exit `2`; auto-discovered
 `yamlkit.yml` is only read when present.

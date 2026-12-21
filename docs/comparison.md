@@ -117,6 +117,15 @@ What `yamlkit` adopted from this round:
 - **Symlink-safe writes and walks** (yq's `--inplace` advisory, Prettier's
   path policy). Directory walks skip symbolic links; in-place rewrites refuse
   symlinks and non-regular files with exit `2`.
+- **A second audit round (0.1.10)** checked the project against the same
+  tools with adversarial inputs and a PyYAML round-trip fuzz. It found and
+  fixed data-loss bugs in `--layout flow` (block scalars and `a,b` plain
+  values), trailing comments duplicating or disappearing near block scalars,
+  block-scalar line ranges shifting lint onto the next line, `lint --fix`
+  moving a BOM after `---` and corrupting `%TAG` files, silently ignored
+  invalid CLI/config values, schema length counting UTF-16 units and null
+  enums, duplicate generated struct names, wildcard `set`/`unset` no-ops and
+  a duplicated no-newline marker in unified diffs.
 - **Configuration, testing and CI hygiene** (yamllint + yamlfmt + Prettier):
   `SECURITY.md` states the threat model; `docs/testing.md` maps the test
   groups to the mature projects; CI uses `permissions: contents: read`,

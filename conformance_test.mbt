@@ -169,3 +169,210 @@ test "config: invalid configuration text is named" {
   )
   assert_true(@yamlkit.config_error("") is None)
 }
+
+///|
+test "conformance: flow layout keeps block scalars, comments and commas" {
+  let flow = @yamlkit.style_from_options(2, "flow", "minimal", false)
+  let source = "literal: |\n  # tail\n  body\n# keep me\ntext: a,b\n"
+  let formatted = @yamlkit.format_source(source, flow)
+  assert_true(formatted.contains("literal: |"))
+  assert_true(formatted.contains("# keep me"))
+  assert_true(formatted.contains("text: a,b"))
+  assert_eq(
+    @yamlkit.to_json_text(@yaml.parse(source), 2),
+    @yamlkit.to_json_text(@yaml.parse(formatted), 2),
+  )
+  assert_eq(@yamlkit.format_source(formatted, flow), formatted)
+  // A plain scalar that was fine in block context needs quotes in flow.
+  assert_eq(@yamlkit.format_source("- a,b\n- c\n", flow), "[\"a,b\", c]\n")
+  // A nested comment keeps the collection in block form instead of being lost.
+  let nested = "root:\n  # note\n  a: 1\n  b: 2\n"
+  let nested_out = @yamlkit.format_source(nested, flow)
+  assert_true(nested_out.contains("# note"))
+  assert_eq(
+    @yamlkit.to_json_text(@yaml.parse(nested), 2),
+    @yamlkit.to_json_text(@yaml.parse(nested_out), 2),
+  )
+}
+
+///|
+test "conformance: trailing comments are not confused with scalar text" {
+  let style = @yamlkit.default_style()
+  assert_eq(
+    @yamlkit.format_source("a: |\n  # tail\n# tail\n", style),
+    "a: |\n  # tail\n# tail\n",
+  )
+  assert_eq(
+    @yamlkit.format_source("a: \"# note\"\n# note\n", style),
+    "a: \"# note\"\n# note\n",
+  )
+  assert_eq(
+    @yamlkit.format_source("a: 1\n# t1\n# t2\n", style),
+    "a: 1\n# t1\n# t2\n",
+  )
+}
+
+///|
+test "conformance: lines after a block scalar are still linted" {
+  let config = @yamlkit.LintConfig::new()
+  let (after, _) = @yamlkit.lint_source(
+    config, "t.yaml", "---\na: |\n  text\nb: 1   \n",
+  )
+  let trailing = first_of(after, "trailing-spaces")
+  assert_true(trailing is Some(_))
+  match trailing {
+    Some(d) => assert_eq(d.line, 4)
+    None => ()
+  }
+  let (comment, _) = @yamlkit.lint_source(
+    config, "t.yaml", "---\na: |\n  text\n#note\n",
+  )
+  assert_true(has_rule(comment, "comment-spacing"))
+  // Folded scalars can span more source lines than their folded value has
+  // newlines; every content line must be skipped and the next line linted.
+  let (folded, _) = @yamlkit.lint_source(
+    config, "t.yaml", "---\na: >\n  one   \n  two  \n  three \nb: 1   \n",
+  )
+  assert_eq(folded.length(), 1)
+  assert_eq(folded[0].line, 6)
+}
+
+///|
+test "conformance: schema enum rejects null and length counts code points" {
+  let null_value = @yaml.loads("null\n")
+  let enum_schema = @yaml.loads("enum: [a, b]\n")
+  assert_eq(@yamlkit.validate_schema(null_value, enum_schema).length(), 1)
+  let nullable_enum = @yaml.loads("enum: [a, null]\n")
+  assert_eq(@yamlkit.validate_schema(null_value, nullable_enum).length(), 0)
+  let exact_two = @yaml.loads("type: string\nminLength: 2\nmaxLength: 2\n")
+  let two_emoji = @yaml.loads("\"🚀🚀\"\n")
+  assert_eq(@yamlkit.validate_schema(two_emoji, exact_two).length(), 0)
+  let one_emoji = @yaml.loads("\"🚀\"\n")
+  assert_eq(@yamlkit.validate_schema(one_emoji, exact_two).length(), 1)
+  let max_one = @yaml.loads("type: string\nmaxLength: 1\n")
+  assert_eq(@yamlkit.validate_schema(one_emoji, max_one).length(), 0)
+}
+
+///|
+test "conformance: unified diff marks a shared missing newline once" {
+  let diff = @yamlkit.unified_diff("a\nb\nc", "a\nB\nc", "f")
+  assert_eq(
+    diff, "--- a/f\n+++ b/f\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n\\ No newline at end of file\n",
+  )
+}
+
+///|
+test "conformance: path quoting round-trips awkward keys" {
+  let key = "a\"b.c\\d"
+  let segments : Array[@yamlkit.Segment] = [@yamlkit.Key(key)]
+  let rendered = @yamlkit.path_to_string(segments)
+  match @yamlkit.parse_path(rendered) {
+    [@yamlkit.Key(k)] => assert_eq(k, key)
+    _ => assert_true(false)
+  }
+  let doc = @yaml.parse("\"a\\\"b.c\\\\d\": ok\n")
+  let hits = @yamlkit.select_path(doc, segments)
+  assert_eq(hits.length(), 1)
+  assert_eq(hits[0].text, "ok")
+  match @yamlkit.parse_path("$[\"\"]") {
+    [@yamlkit.Key(k)] => assert_eq(k, "")
+    _ => assert_true(false)
+  }
+  match @yamlkit.parse_path("\"\"") {
+    [@yamlkit.Key(k)] => assert_eq(k, "")
+    _ => assert_true(false)
+  }
+  match @yamlkit.parse_path("'a''b'") {
+    [@yamlkit.Key(k)] => assert_eq(k, "a'b")
+    _ => assert_true(false)
+  }
+  match @yamlkit.parse_path("\"a\\\"b\"") {
+    [@yamlkit.Key(k)] => assert_eq(k, "a\"b")
+    _ => assert_true(false)
+  }
+}
+
+///|
+test "conformance: gen deduplicates struct names and reads a top-level list" {
+  let nested = @yaml.parse("a-b:\n  x: 1\na_b:\n  y: 2\n")
+  let generated = @yamlkit.generate_types(nested, "Root")
+  assert_true(generated.contains("pub(all) struct RootAB {"))
+  assert_true(generated.contains("pub(all) struct RootAB2 {"))
+  assert_true(generated.contains("a_b : RootAB"))
+  assert_true(generated.contains("a_b_2 : RootAB2"))
+  let list = @yaml.parse("- name: a\n  port: 1\n- name: b\n  port: 2\n")
+  let from_list = @yamlkit.generate_types(list, "Item")
+  assert_true(from_list.contains("pub(all) struct Item {"))
+  assert_true(from_list.contains("name : String"))
+  assert_true(from_list.contains("port : Int"))
+}
+
+///|
+test "conformance: wildcard set and unset update every child" {
+  let source = "items:\n  - x: 1\n    y: a\n  - x: 2\n    y: b\n"
+  let node = @yaml.parse(source)
+  let updated = @yamlkit.set_path(
+    node,
+    @yamlkit.parse_path("items[*].x"),
+    @yamlkit.value_from_text("9"),
+  )
+  assert_eq(
+    @yamlkit.to_yaml(updated),
+    "items:\n  - x: 9\n    y: a\n  - x: 9\n    y: b\n",
+  )
+  let removed = @yamlkit.unset_path(node, @yamlkit.parse_path("items[*].x"))
+  assert_eq(@yamlkit.to_yaml(removed), "items:\n  - y: a\n  - y: b\n")
+  let cleared = @yamlkit.unset_path(node, @yamlkit.parse_path("items[*]"))
+  assert_eq(@yamlkit.to_yaml(cleared), "items: []\n")
+}
+
+///|
+test "conformance: json escaping covers control characters" {
+  assert_eq(
+    @yamlkit.json_escape("\u{0001}\u{001F}\u{0008}\u{000C}\n\t\"\\"),
+    "\\u0001\\u001f\\b\\f\\n\\t\\\"\\\\",
+  )
+  let d = @yamlkit.Diagnostic::new(
+    "t.yaml",
+    1,
+    1,
+    "r",
+    @yamlkit.Warning,
+    "bad\u{0001}value",
+  )
+  let rendered = @yamlkit.render_json([d])
+  assert_false(rendered.contains("\u{0001}"))
+  assert_true(rendered.contains("bad\\u0001value"))
+}
+
+///|
+test "config: value ranges and choices are validated" {
+  assert_true(@yamlkit.config_error("rules:\n  truthy: errorr\n") is Some(_))
+  assert_true(
+    @yamlkit.config_error("rules:\n  line-length:\n    max: nope\n") is Some(_),
+  )
+  assert_true(
+    @yamlkit.config_error("rules:\n  empty-lines:\n    max: -1\n") is Some(_),
+  )
+  assert_true(@yamlkit.config_error("format:\n  layout: bogus\n") is Some(_))
+  assert_true(@yamlkit.config_error("format:\n  quotes: bogus\n") is Some(_))
+  assert_true(@yamlkit.config_error("format:\n  indent: 0\n") is Some(_))
+  assert_true(@yamlkit.config_error("max-line-length: 0\n") is Some(_))
+  assert_true(
+    @yamlkit.config_error(
+      "rules:\n  line-length:\n    level: warning\n    max: 80\nformat:\n  indent: 2\n  layout: block\n  quotes: double\n  sort: true\n",
+    )
+    is None,
+  )
+}
+
+///|
+test "config: style options fall back safely for indent zero" {
+  let source = "root:\n  child:\n    - a\n    - b\n"
+  let style = @yamlkit.style_from_options(0, "block", "minimal", false)
+  let formatted = @yamlkit.format_source(source, style)
+  assert_eq(
+    @yamlkit.to_json_text(@yaml.parse(source), 2),
+    @yamlkit.to_json_text(@yaml.parse(formatted), 2),
+  )
+}

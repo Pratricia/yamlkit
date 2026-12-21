@@ -117,9 +117,27 @@ fn looks_integral(text : StringView) -> Bool {
 }
 
 ///|
+/// Two keys that normalize to the same CamelCase name (`a-b` and `a_b`) must
+/// not produce two structs with the same name; suffix later ones instead.
+fn unique_struct_name(base : String, taken : Array[String]) -> String {
+  if !taken.contains(base) {
+    taken.push(base)
+    return base
+  }
+  let mut n = 2
+  while taken.contains("\{base}\{n}") {
+    n = n + 1
+  }
+  let name = "\{base}\{n}"
+  taken.push(name)
+  name
+}
+
+///|
 fn infer_type(
   node : @yaml.Node,
   hint : String,
+  taken : Array[String],
   out : Array[GeneratedStruct],
 ) -> String {
   match node.kind {
@@ -136,15 +154,16 @@ fn infer_type(
       if items.length() == 0 {
         return "Array[Json]"
       }
-      let inner = infer_type(items[0], hint, out)
+      let inner = infer_type(items[0], hint, taken, out)
       "Array[\{inner}]"
     }
     @yaml.Kind::Mapping(pairs) => {
       if pairs.length() == 0 {
         return "Json"
       }
-      gen_mapping(node, hint, out)
-      pascal(hint)
+      let name = unique_struct_name(pascal(hint), taken)
+      gen_mapping(node, hint, name, taken, out)
+      name
     }
     @yaml.Kind::Alias(_) => "Json"
   }
@@ -154,6 +173,8 @@ fn infer_type(
 fn gen_mapping(
   node : @yaml.Node,
   hint : String,
+  struct_name : String,
+  taken : Array[String],
   out : Array[GeneratedStruct],
 ) -> Unit {
   let fields : Array[(String, String)] = []
@@ -166,12 +187,12 @@ fn gen_mapping(
         let name = field_name(source, field_names)
         field_names.push(name)
         let type_hint = "\{pascal(hint)}\{pascal(source)}"
-        let ty = infer_type(value, type_hint, out)
+        let ty = infer_type(value, type_hint, taken, out)
         fields.push((name, ty))
       }
     _ => ()
   }
-  out.push({ name: pascal(hint), fields, })
+  out.push({ name: struct_name, fields, })
 }
 
 ///|
@@ -180,13 +201,22 @@ fn gen_mapping(
 /// The sample is the specification: every mapping becomes a struct, every
 /// sequence a `Array[...]`, and a value that is `null` in the sample becomes
 /// optional.  Nested mappings are named after their path, so `server.tls` in a
-/// sample named `Config` becomes `ServerTls`.
+/// sample named `Config` becomes `ServerTls`.  A top-level sequence of
+/// mappings generates the item struct (the common list-of-records sample).
 pub fn generate_types(root : @yaml.Node, root_name : String) -> String {
   let out : Array[GeneratedStruct] = []
-  if root.kind is @yaml.Kind::Mapping(pairs) && pairs.length() > 0 {
-    gen_mapping(root, root_name, out)
-  } else {
-    out.push({ name: pascal(root_name), fields: [], })
+  let taken : Array[String] = []
+  match root.kind {
+    @yaml.Kind::Mapping(pairs) =>
+      if pairs.length() > 0 {
+        let name = unique_struct_name(pascal(root_name), taken)
+        gen_mapping(root, root_name, name, taken, out)
+      }
+    @yaml.Kind::Sequence(items) =>
+      if items.length() > 0 {
+        ignore(infer_type(root, root_name, taken, out))
+      }
+    _ => ()
   }
   let buf = StringBuilder()
   buf.write_string(

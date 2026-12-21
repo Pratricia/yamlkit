@@ -15,7 +15,25 @@ pub fn key_text(node : @yaml.Node) -> String {
 /// Rebuild a node with a new payload and everything else — comments, anchors,
 /// tags, style — left alone.
 fn with_kind(node : @yaml.Node, kind : @yaml.Kind) -> @yaml.Node {
-  rebuild(node, kind, node.style, node.flow)
+  // An empty collection has no block form; mark it flow so the emitter writes
+  // `{}` / `[]` cleanly instead of leaving an over-indented placeholder inside
+  // a sequence entry.
+  let flow = match kind {
+    @yaml.Kind::Mapping(pairs) =>
+      if pairs.length() == 0 {
+        true
+      } else {
+        node.flow
+      }
+    @yaml.Kind::Sequence(items) =>
+      if items.length() == 0 {
+        true
+      } else {
+        node.flow
+      }
+    _ => node.flow
+  }
+  rebuild(node, kind, node.style, flow)
 }
 
 ///|
@@ -420,7 +438,25 @@ fn set_at(
           with_kind(node, @yaml.Kind::Sequence(items))
         }
       }
-    Wildcard => node
+    Wildcard =>
+      match node.kind {
+        @yaml.Kind::Mapping(pairs) => {
+          let next_pairs : Array[(@yaml.Node, @yaml.Node)] = []
+          for pair in pairs {
+            let (k, v) = pair
+            next_pairs.push((k, set_at(v, segments, at + 1, value)))
+          }
+          with_kind(node, @yaml.Kind::Mapping(next_pairs))
+        }
+        @yaml.Kind::Sequence(items) => {
+          let next_items : Array[@yaml.Node] = []
+          for item in items {
+            next_items.push(set_at(item, segments, at + 1, value))
+          }
+          with_kind(node, @yaml.Kind::Sequence(next_items))
+        }
+        _ => node
+      }
   }
 }
 
@@ -477,7 +513,31 @@ fn unset_at(
         }
         _ => node
       }
-    Wildcard => node
+    Wildcard =>
+      match node.kind {
+        @yaml.Kind::Mapping(pairs) =>
+          if at + 1 >= segments.length() {
+            with_kind(node, @yaml.Kind::Mapping([]))
+          } else {
+            let kept : Array[(@yaml.Node, @yaml.Node)] = []
+            for pair in pairs {
+              let (k, v) = pair
+              kept.push((k, unset_at(v, segments, at + 1)))
+            }
+            with_kind(node, @yaml.Kind::Mapping(kept))
+          }
+        @yaml.Kind::Sequence(items) =>
+          if at + 1 >= segments.length() {
+            with_kind(node, @yaml.Kind::Sequence([]))
+          } else {
+            let kept : Array[@yaml.Node] = []
+            for item in items {
+              kept.push(unset_at(item, segments, at + 1))
+            }
+            with_kind(node, @yaml.Kind::Sequence(kept))
+          }
+        _ => node
+      }
   }
 }
 
@@ -544,10 +604,13 @@ pub(all) enum DiffOp {
 
 ///|
 fn child_path(parent : String, name : String) -> String {
+  // Quote a key that contains dots, brackets, quotes or spaces so the path in
+  // a diff can be fed back to `get` and stays unambiguous.
+  let segment = path_to_string([Key(name)])
   if parent.length() == 0 {
-    name
+    segment
   } else {
-    "\{parent}.\{name}"
+    "\{parent}.\{segment}"
   }
 }
 

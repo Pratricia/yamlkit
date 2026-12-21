@@ -206,10 +206,11 @@ pub fn unified_diff(
       buf.write_char(op.tag)
       buf.write_string(op.text)
       buf.write_char('\n')
-      if op.tag != '+' && op.old_no == n && !old_nl {
-        buf.write_string("\\ No newline at end of file\n")
-      }
-      if op.tag != '-' && op.new_no == m && !new_nl {
+      let old_missing = op.tag != '+' && op.old_no == n && !old_nl
+      let new_missing = op.tag != '-' && op.new_no == m && !new_nl
+      // A context line that ends both files without a newline needs one
+      // marker, not one for each side.
+      if old_missing || new_missing {
         buf.write_string("\\ No newline at end of file\n")
       }
     }

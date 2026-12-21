@@ -68,8 +68,20 @@ fn parse_uint(text : StringView) -> Int32 raise PathError {
 }
 
 ///|
-/// Strip the quotes around a key written as `"a.b"` or `'a.b'` and resolve the
-/// escapes of the double-quoted form.
+fn path_slice(chars : Array[Char], start : Int32, end : Int32) -> String {
+  let buf = StringBuilder()
+  let mut i = start
+  while i < end && i < chars.length() {
+    buf.write_char(chars[i])
+    i = i + 1
+  }
+  buf.to_string()
+}
+
+///|
+/// Strip the quotes around a key written as `"a.b"` or `'a.b'`.  Double-quoted
+/// keys decode the usual backslash escapes; single-quoted keys use YAML's
+/// doubled-quote escape and keep backslashes literal.
 fn unquote(text : StringView) -> String {
   let chars = path_chars(text)
   if chars.length() == 0 {
@@ -80,16 +92,26 @@ fn unquote(text : StringView) -> String {
   let mut i = 1
   while i < chars.length() {
     let c = chars[i]
-    if c == '\\' && i + 1 < chars.length() {
+    if quote == '"' && c == '\\' && i + 1 < chars.length() {
       let next = chars[i + 1]
       buf.write_char(
         match next {
           'n' => '\n'
           't' => '\t'
           'r' => '\r'
+          '"' => '"'
+          '\\' => '\\'
           _ => next
         },
       )
+      i = i + 2
+      continue
+    }
+    if quote == '\'' &&
+      c == '\'' &&
+      i + 1 < chars.length() &&
+      chars[i + 1] == '\'' {
+      buf.write_char('\'')
       i = i + 2
       continue
     }
@@ -158,15 +180,19 @@ pub fn parse_path(text : StringView) -> Array[Segment] raise PathError {
       continue
     }
     let buf = StringBuilder()
+    let mut was_quoted = false
     if c == '"' || c == '\'' {
       let quote = c
+      let start = i
       i = i + 1
       let mut closed = false
       while i < n {
         let ch = chars[i]
-        if ch == '\\' && i + 1 < n && quote == '"' {
-          buf.write_char(ch)
-          buf.write_char(chars[i + 1])
+        if quote == '"' && ch == '\\' && i + 1 < n {
+          i = i + 2
+          continue
+        }
+        if quote == '\'' && ch == '\'' && i + 1 < n && chars[i + 1] == '\'' {
           i = i + 2
           continue
         }
@@ -175,12 +201,13 @@ pub fn parse_path(text : StringView) -> Array[Segment] raise PathError {
           closed = true
           break
         }
-        buf.write_char(ch)
         i = i + 1
       }
       if !closed {
         raise PathError("unclosed quote in path")
       }
+      was_quoted = true
+      buf.write_string(unquote(path_slice(chars, start, i)))
     } else {
       while i < n && chars[i] != '.' && chars[i] != '[' {
         buf.write_char(chars[i])
@@ -188,7 +215,7 @@ pub fn parse_path(text : StringView) -> Array[Segment] raise PathError {
       }
     }
     let key = buf.to_string()
-    if key.length() == 0 {
+    if key.length() == 0 && !was_quoted {
       raise PathError("empty segment in path")
     }
     segments.push(Key(key))
@@ -208,6 +235,10 @@ pub fn path_to_string(segments : Array[Segment]) -> String {
           !k.contains("[") &&
           !k.contains("]") &&
           !k.contains(" ") &&
+          !k.contains("\t") &&
+          !k.contains("\n") &&
+          !k.contains("\r") &&
+          !k.contains("\\") &&
           !k.contains("\"") &&
           !k.contains("'")
         if buf.to_string().length() > 0 {
@@ -217,7 +248,16 @@ pub fn path_to_string(segments : Array[Segment]) -> String {
           buf.write_string(k)
         } else {
           buf.write_char('"')
-          buf.write_string(k)
+          for c in k {
+            match c {
+              '"' => buf.write_string("\\\"")
+              '\\' => buf.write_string("\\\\")
+              '\n' => buf.write_string("\\n")
+              '\r' => buf.write_string("\\r")
+              '\t' => buf.write_string("\\t")
+              _ => buf.write_char(c)
+            }
+          }
           buf.write_char('"')
         }
       }

@@ -10,53 +10,206 @@ pub fn default_style() -> @yaml.Style {
 }
 
 ///|
+fn contains_break(text : String) -> Bool {
+  for c in text {
+    if c == '\n' || c == '\r' {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// Whether a plain scalar needs quotes once it sits in a flow collection.
+/// In flow context `,`, `[`, `]`, `{`, `}`, a trailing `:` and ` #` change the
+/// parse; a plain scalar such as `a,b` that was fine in block context would be
+/// two entries after the move to flow.
+fn flow_plain_unsafe(text : String) -> Bool {
+  let chars = chars_of(text)
+  if chars.length() == 0 {
+    return true
+  }
+  let first = chars[0]
+  let last = chars[chars.length() - 1]
+  if first == ' ' || first == '\t' || last == ' ' || last == '\t' {
+    return true
+  }
+  match first {
+    '-'
+    | '?'
+    | ':'
+    | ','
+    | '['
+    | ']'
+    | '{'
+    | '}'
+    | '#'
+    | '&'
+    | '*'
+    | '!'
+    | '|'
+    | '>'
+    | '\''
+    | '"'
+    | '%'
+    | '@'
+    | '`' => return true
+    _ => ()
+  }
+  for i in 0..<chars.length() {
+    match chars[i] {
+      ',' | '[' | ']' | '{' | '}' | '#' => return true
+      ':' =>
+        if i + 1 >= chars.length() ||
+          chars[i + 1] == ' ' ||
+          chars[i + 1] == '\t' ||
+          chars[i + 1] == ',' ||
+          chars[i + 1] == '[' ||
+          chars[i + 1] == ']' ||
+          chars[i + 1] == '{' ||
+          chars[i + 1] == '}' {
+          return true
+        }
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+/// A collection can be written on one line only when every child can too and
+/// no nested comment would be dropped.  The emitter's inline writer returns
+/// "needs lines" for block scalars, multi-line scalars and comments; forcing a
+/// collection to flow in that case used to print `[]` and lose the contents.
+fn flow_safe(node : @yaml.Node, is_root : Bool) -> Bool {
+  let has_note = match node.after {
+    Some(_) => true
+    None => false
+  }
+  if !is_root && (node.before.length() > 0 || has_note) {
+    return false
+  }
+  match node.kind {
+    @yaml.Kind::Sequence(items) => {
+      for item in items {
+        if !flow_safe(item, false) {
+          return false
+        }
+      }
+      true
+    }
+    @yaml.Kind::Mapping(pairs) => {
+      for pair in pairs {
+        let (k, v) = pair
+        if !flow_safe(k, false) || !flow_safe(v, false) {
+          return false
+        }
+      }
+      true
+    }
+    @yaml.Kind::Alias(_) => true
+    _ =>
+      match node.style {
+        @yaml.ScalarStyle::Literal(_) | @yaml.ScalarStyle::Folded(_) => false
+        _ => !contains_break(node.text)
+      }
+  }
+}
+
+///|
+/// A plain key or scalar made safe for flow context: quote it only when the
+/// move from block to flow would otherwise change how it parses.
+fn flow_quoted_plain(node : @yaml.Node) -> @yaml.Node {
+  match node.kind {
+    @yaml.Kind::Str(_) =>
+      match node.style {
+        @yaml.ScalarStyle::Plain =>
+          if flow_plain_unsafe(node.text) {
+            rebuild(node, node.kind, @yaml.ScalarStyle::Double, node.flow)
+          } else {
+            node
+          }
+        _ => node
+      }
+    _ => node
+  }
+}
+
+///|
+fn requested_flow(
+  node : @yaml.Node,
+  style : @yaml.Style,
+  in_flow : Bool,
+) -> Bool {
+  if in_flow {
+    true
+  } else {
+    match style.layout {
+      @yaml.Layout::Block => false
+      @yaml.Layout::Flow => true
+      @yaml.Layout::Auto => node.flow
+    }
+  }
+}
+
+///|
 /// Normalise one document.  The tree is rewritten — containers to block or
 /// flow, keys sorted, strings quoted the way the profile asks — and then
 /// written back by the YAML library, which keeps every comment, anchor and tag
 /// it found.
 pub fn format_node(node : @yaml.Node, style : @yaml.Style) -> @yaml.Node {
+  format_node_at(node, style, false, true)
+}
+
+///|
+fn format_node_at(
+  node : @yaml.Node,
+  style : @yaml.Style,
+  in_flow : Bool,
+  is_root : Bool,
+) -> @yaml.Node {
   match node.kind {
     @yaml.Kind::Mapping(pairs) => {
+      let use_flow = requested_flow(node, style, in_flow) &&
+        flow_safe(node, is_root)
       let out : Array[(@yaml.Node, @yaml.Node)] = []
       for pair in pairs {
         let (k, v) = pair
-        // Keys are left alone: quoting a key changes nothing a reader cares
-        // about, and sorting is what a key order is for.
-        out.push((k, format_node(v, style)))
+        // Keys stay as written unless flow context requires a quote; sorting
+        // is what a key order is for.
+        let key = if use_flow { flow_quoted_plain(k) } else { k }
+        out.push((key, format_node_at(v, style, use_flow, false)))
       }
       let ordered = if style.sort { sort_pairs(out) } else { out }
-      rebuild(
-        node,
-        @yaml.Kind::Mapping(ordered),
-        node.style,
-        flow_of(node, style),
-      )
+      rebuild(node, @yaml.Kind::Mapping(ordered), node.style, use_flow)
     }
     @yaml.Kind::Sequence(items) => {
+      let use_flow = requested_flow(node, style, in_flow) &&
+        flow_safe(node, is_root)
       let out : Array[@yaml.Node] = []
       for item in items {
-        out.push(format_node(item, style))
+        out.push(format_node_at(item, style, use_flow, false))
       }
-      rebuild(node, @yaml.Kind::Sequence(out), node.style, flow_of(node, style))
+      rebuild(node, @yaml.Kind::Sequence(out), node.style, use_flow)
     }
     @yaml.Kind::Str(_) => {
       let quoted = match style.quotes {
-        @yaml.Quotes::Minimal => node.style
+        @yaml.Quotes::Minimal =>
+          match node.style {
+            @yaml.ScalarStyle::Plain =>
+              if in_flow && flow_plain_unsafe(node.text) {
+                @yaml.ScalarStyle::Double
+              } else {
+                node.style
+              }
+            _ => node.style
+          }
         @yaml.Quotes::Single => @yaml.ScalarStyle::Single
         @yaml.Quotes::Double => @yaml.ScalarStyle::Double
       }
       rebuild(node, node.kind, quoted, node.flow)
     }
     _ => node
-  }
-}
-
-///|
-fn flow_of(node : @yaml.Node, style : @yaml.Style) -> Bool {
-  match style.layout {
-    @yaml.Layout::Block => false
-    @yaml.Layout::Flow => true
-    @yaml.Layout::Auto => node.flow
   }
 }
 
@@ -92,9 +245,16 @@ fn sort_pairs(
 /// back.
 fn trailing_comments(source : String) -> Array[String] {
   let lines = split_lines(source)
+  // A line starting with `#` inside a block scalar is content, not a comment
+  // at the end of the stream.  Without this check it would be appended a
+  // second time after the document.
+  let block_lines = block_scalar_lines(to_lf(strip_bom(source)))
   let collected : Array[String] = []
   let mut i = lines.length() - 1
   while i >= 0 {
+    if block_lines.contains(i + 1) {
+      break
+    }
     let trimmed = lines[i].trim()
     if trimmed.length() == 0 {
       i = i - 1
@@ -143,9 +303,22 @@ pub fn format_source(
   if trailing.length() == 0 {
     return body
   }
-  let last = trailing[trailing.length() - 1].trim()
-  if body.contains(last) {
-    return body
+  // A comment after the last node may already have been written by the
+  // emitter.  Compare the lines at the end of `body`; substring matching would
+  // mistake the same text inside a quoted scalar or block scalar for the
+  // trailing comment and drop it.
+  let body_lines = split_lines(body)
+  if body_lines.length() >= trailing.length() {
+    let offset = body_lines.length() - trailing.length()
+    let mut same = true
+    for i in 0..<trailing.length() {
+      if body_lines[offset + i] != trailing[i] {
+        same = false
+      }
+    }
+    if same {
+      return body
+    }
   }
   let buf = StringBuilder()
   buf.write_string(body)
@@ -167,6 +340,11 @@ pub fn style_from_options(
   quotes : String,
   sort : Bool,
 ) -> @yaml.Style {
+  // Indentation of zero (or less) does not produce a block document: keys at
+  // the same column become siblings, silently changing the value.  The CLI
+  // rejects invalid flags, and the library falls back to two spaces so direct
+  // callers cannot create that tree either.
+  let safe_indent = if indent < 1 { 2 } else { indent }
   let layout_value = match layout {
     "block" => @yaml.Layout::Block
     "flow" => @yaml.Layout::Flow
@@ -177,5 +355,10 @@ pub fn style_from_options(
     "double" => @yaml.Quotes::Double
     _ => @yaml.Quotes::Minimal
   }
-  @yaml.Style::new(indent~, layout=layout_value, quotes=quotes_value, sort~)
+  @yaml.Style::new(
+    indent=safe_indent,
+    layout=layout_value,
+    quotes=quotes_value,
+    sort~,
+  )
 }

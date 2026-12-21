@@ -99,6 +99,16 @@ The executable holds no logic. Every command is a function of
 4. Diagnostics are sorted by file, line, column. `crlf` is reported against
    the original file, not the normalised copy.
 
+Block-scalar line ranges are derived from the source after parsing, not from
+the newline count of the scalar's value. Folded scalars join source lines and
+clip mode reports a trailing newline, so counting `\n` in the value marked
+the line *after* a block scalar as content and could miss later folded lines.
+The shared `block_scalar_lines_from_starts` finds the header, works out the
+content indent (including an explicit `|2`/`>2` indicator), and marks source
+lines until indentation drops. Both the linter and the comment pass use it,
+so a `b: 1` after a literal scalar is still linted and comments after a block
+scalar are neither dropped nor duplicated.
+
 A parse failure is one `parse-error` diagnostic carrying the parser's message
 and position; the text pass still runs, so a file with one typo gets one
 error rather than silence.
@@ -113,8 +123,20 @@ error rather than silence.
 3. `format_source` re-attaches full-line comments that sit after the last
    node, because they have nothing to attach to in the tree.
 
+Flow layout uses `flow_safe` before turning a collection inline. The emitter
+writes `[]` when an inline collection contains a node that needs its own
+lines (a block scalar, a multi-line scalar, or a nested comment), so those
+collections stay in block form and safe plain scalars that would become flow
+syntax (for example `a,b`) are quoted. Trailing comments are appended only
+when the emitted body does not already end with those exact lines, and lines
+inside block scalars are excluded when collecting them.
+
 Mutation commands (`set`, `unset`, `merge`) build a new tree from the old one
-and re-emit. They never patch text, so the result is always valid YAML.
+and re-emit. They never patch text, so the result is always valid YAML. A
+collection that becomes empty through an edit is marked flow so it prints as
+`{}` or `[]`, never as an over-indented placeholder inside a sequence entry.
+`set` and `unset` apply wildcard segments to every child; a trailing wildcard
+replaces every child or empties the collection.
 
 ## Contracts
 
@@ -183,9 +205,21 @@ Kubernetes manifest produced `kind, spec, metadata, apiVersion`.
 
 ### Paths
 
-`a.b[0]."x.y"` is a key `a`, key `b`, index `0`, key `x.y`. `*` matches every
-child of a container, `$` is the document. A path without a wildcard resolves
-to exactly one value or nothing; `get` exits `1` for nothing.
+`a.b[0]."x.y"` is a key `a`, key `b`, index `0`, key `x.y`. Double-quoted
+keys decode `\n`, `\t`, `\r`, `\"` and `\\`; single-quoted keys use YAML's
+`''` escape. `path_to_string` escapes the same characters so a path printed
+by `diff` or passed to `get` round-trips. `*` matches every child of a
+container (`set`/`unset` apply it to every child), `$` is the document.
+`$[""]` and `""` address an empty-string key. A path without a wildcard
+resolves to exactly one value or nothing; `get` exits `1` for nothing.
+
+### Schema values
+
+`minLength`/`maxLength` count Unicode code points, not UTF-16 code units, so
+an emoji is one character. `enum` checks null like any other value: null
+matches only when `null` is in the allowed list (or `nullable: true` is set).
+Diagnostic JSON/SARIF escaping covers every U+0000–U+001F character, not only
+newline, carriage return and tab.
 
 ### Diagnostics
 
@@ -245,7 +279,7 @@ block scalars.
 | Group | What it pins down |
 |---|---|
 | `yamlkit_test.mbt` | every rule, block-scalar exemption, CRLF, paths, all mutations, merge, diff, formatting + idempotency + ordering, comments, multi-document editing, aliases, schema, codegen, renderers, unified diff, format config |
-| `conformance_test.mbt` | semantic preservation and idempotency over a YAML-shape corpus, empty/directive/explicit-key inputs, non-printable controls, alias bombs and long chains, per-rule config options, config errors |
+| `conformance_test.mbt` | semantic preservation and idempotency over a YAML-shape corpus, flow layout with block scalars/comments/commas, trailing-comment placement, block-scalar line ranges, schema null/Unicode length corners, unified-diff missing newline, path escaping, codegen collisions/top-level lists, wildcard edits, JSON control escaping, per-rule config and config errors |
 | `cli_wbtest.mbt` | `run` with real argument arrays: exit codes and the files it writes, including `--document`, multi-document safety, `fmt --diff`/`-l`/`--config`/`--no-config`, invalid config, GitHub annotations and `--list-files` |
 | `README.mbt.md` | the example in the README actually compiles and passes |
 | `scripts/smoke.sh` | the same commands against a real binary, in a shell, including symlink refusal |

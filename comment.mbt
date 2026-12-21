@@ -18,7 +18,7 @@
 
 ///|
 priv struct BlockScan {
-  lines : Map[Int32, Unit]
+  starts : Array[Int32]
 }
 
 ///|
@@ -28,22 +28,14 @@ impl @yamlc.MarkedEventReceiver for BlockScan with fn on_event(
   marker,
 ) {
   match event {
-    @yamlc.Event::Scalar(value~, style~, ..) =>
+    @yamlc.Event::Scalar(value~, style~, ..) => {
+      ignore(value)
       match style {
-        @yamlc.TScalarStyle::Literal | @yamlc.TScalarStyle::Folded => {
-          let mut breaks = 0
-          for c in value {
-            if c == '\n' {
-              breaks = breaks + 1
-            }
-          }
-          let start = marker.line.to_int()
-          for i in 0..<=breaks {
-            self.lines[start + i] = ()
-          }
-        }
+        @yamlc.TScalarStyle::Literal | @yamlc.TScalarStyle::Folded =>
+          self.starts.push(marker.line.to_int())
         _ => ()
       }
+    }
     _ => ()
   }
 }
@@ -51,12 +43,12 @@ impl @yamlc.MarkedEventReceiver for BlockScan with fn on_event(
 ///|
 /// Lines that belong to a `|` or `>` scalar.
 fn block_scalar_lines(source : String) -> Map[Int32, Unit] {
-  let scan : BlockScan = { lines: Map([]), }
+  let scan : BlockScan = { starts: [], }
   let parser = @yamlc.Parser::Parser(source)
   parser.load(scan, true) catch {
     _ => ()
   }
-  scan.lines
+  block_scalar_lines_from_starts(source, scan.starts)
 }
 
 ///|

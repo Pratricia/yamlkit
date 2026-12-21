@@ -155,6 +155,21 @@ contains "non-printable" yamlkit lint "$tmp/ctrl.yaml"
 printf 'format:\n  sort: maybe\n' > "$tmp/bad-config.yml"
 expect 2 yamlkit fmt --config "$tmp/bad-config.yml" examples/unsorted.yaml
 expect 2 yamlkit lint --config "$tmp/bad-config.yml" examples/messy.yaml
+printf 'rules:\n  truthy: errorr\n' > "$tmp/bad-severity.yml"
+expect 2 yamlkit lint --config "$tmp/bad-severity.yml" examples/messy.yaml
+expect 2 yamlkit fmt --indent 0 examples/unsorted.yaml
+expect 2 yamlkit get server examples/base.yaml --document abc
+
+# flow layout keeps block scalars and comments; trailing comments stay once
+printf 'literal: |\n  a\n  b\n# tail\n' > "$tmp/flow-literal.yaml"
+expect 0 yamlkit fmt -w --layout flow "$tmp/flow-literal.yaml"
+contains "literal: |" cat "$tmp/flow-literal.yaml"
+contains "# tail" cat "$tmp/flow-literal.yaml"
+# lint --fix strips a BOM instead of moving it after `---`
+printf '\xef\xbb\xbfa: 1\n' > "$tmp/bom-fix.yaml"
+expect 0 yamlkit lint --fix "$tmp/bom-fix.yaml"
+contains "---" cat "$tmp/bom-fix.yaml"
+expect 0 yamlkit get a "$tmp/bom-fix.yaml"
 
 # a symlink is never rewritten in place, and directory walks skip links
 printf -- '---\nb: 2\na: 1\n' > "$tmp/symlink-target.yaml"

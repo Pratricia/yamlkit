@@ -138,7 +138,7 @@ priv struct Linter {
   config : LintConfig
   diagnostics : Array[Diagnostic]
   stack : Array[Frame]
-  block_lines : Map[Int32, Unit]
+  block_starts : Array[Int32]
   mut doc_count : Int32
   mut document_has_content : Bool
   mut document_line : Int32
@@ -155,7 +155,7 @@ fn Linter::new(file : String, config : LintConfig) -> Linter {
     config,
     diagnostics: [],
     stack: [],
-    block_lines: Map([]),
+    block_starts: [],
     doc_count: 0,
     document_has_content: false,
     document_line: 0,
@@ -186,17 +186,6 @@ fn Linter::add(
 ///|
 fn Linter::is_on(self : Linter, rule : String) -> Bool {
   self.config.severity(rule) != Off
-}
-
-///|
-fn newline_count(value : StringView) -> Int32 {
-  let mut n = 0
-  for c in value {
-    if c == '\n' {
-      n = n + 1
-    }
-  }
-  n
 }
 
 ///|
@@ -320,11 +309,10 @@ impl @yamlc.MarkedEventReceiver for Linter with fn on_event(self, event, marker)
       }
       if style_is_block(style) {
         // Content lines of a block scalar are text, not YAML: the text rules
-        // must not look at them.
-        let extra = newline_count(value)
-        for i in 0..<=extra {
-          self.block_lines[line + i] = ()
-        }
+        // must not look at them.  The marker points at the first content
+        // line; the exact range is computed from the source after parsing.
+        ignore(value)
+        self.block_starts.push(line)
       }
       let in_map = depth > 0 && self.stack[depth - 1].is_map
       let is_key = in_map && self.stack[depth - 1].expecting_key
@@ -462,6 +450,148 @@ fn has_crlf(source : StringView) -> Bool {
 }
 
 ///|
+fn line_indent(line : StringView) -> Int32 {
+  let chars = chars_of(line)
+  let mut i = 0
+  while i < chars.length() && chars[i] == ' ' {
+    i = i + 1
+  }
+  i
+}
+
+///|
+/// If `line` ends with a block-scalar header (`|` or `>` with optional
+/// chomping/indent indicators and a comment), return its explicit indentation
+/// increment (0 when none).  `None` means the line is not a header.
+fn block_header_increment(line : StringView) -> Int32? {
+  let chars = chars_of(line)
+  let mut start = 0
+  while start < chars.length() && (chars[start] == ' ' || chars[start] == '\t') {
+    start = start + 1
+  }
+  if start >= chars.length() || chars[start] == '#' {
+    return None
+  }
+  let mut found = -1
+  let mut i = chars.length() - 1
+  while i >= start {
+    if chars[i] == '|' || chars[i] == '>' {
+      found = i
+      break
+    }
+    i = i - 1
+  }
+  if found < 0 {
+    return None
+  }
+  let mut increment = 0
+  let mut j = found + 1
+  let mut in_comment = false
+  while j < chars.length() {
+    let c = chars[j]
+    if in_comment {
+      break
+    } else if c == '#' {
+      in_comment = true
+    } else if c == '+' || c == '-' {
+      ()
+    } else if c.is_ascii_digit() {
+      if c == '0' || increment > 0 {
+        return None
+      }
+      increment = c.to_int() - '0'.to_int()
+    } else if c == ' ' || c == '\t' {
+      ()
+    } else {
+      return None
+    }
+    j = j + 1
+  }
+  Some(increment)
+}
+
+///|
+/// Lines occupied by block scalar content.  The event marker identifies the
+/// first content line, but its newline count is not the source line count:
+/// folded scalars join lines and clip mode always reports a final newline.
+/// Instead, find the header line and scan source lines until the indentation
+/// drops back, which marks the whole scalar and never the line after it.
+fn block_scalar_lines_from_starts(
+  source : String,
+  starts : Array[Int32],
+) -> Map[Int32, Unit] {
+  let lines = split_lines(source)
+  let out : Map[Int32, Unit] = Map([])
+  for start_line in starts {
+    let mut header = 0
+    let mut increment = 0
+    let mut found = false
+    // For a non-empty block scalar the marker points at the first content
+    // line; the previous non-blank line is the header.  For an empty scalar
+    // the marker points at the header itself.
+    let mut k = start_line - 1
+    while k >= 1 && !found {
+      let line = lines[k - 1]
+      if line.trim().length() > 0 {
+        match block_header_increment(line) {
+          Some(inc) => {
+            header = k
+            increment = inc
+            found = true
+          }
+          None => break
+        }
+      }
+      k = k - 1
+    }
+    if !found && start_line >= 1 && start_line <= lines.length() {
+      match block_header_increment(lines[start_line - 1]) {
+        Some(inc) => {
+          header = start_line
+          increment = inc
+          found = true
+        }
+        None => ()
+      }
+    }
+    if !found {
+      continue
+    }
+    let header_indent = line_indent(lines[header - 1])
+    let mut content_indent = -1
+    if increment > 0 {
+      content_indent = header_indent + increment
+    } else {
+      let mut j = header
+      while j < lines.length() {
+        if lines[j].trim().length() > 0 {
+          content_indent = line_indent(lines[j])
+          break
+        }
+        j = j + 1
+      }
+    }
+    if content_indent <= header_indent {
+      continue
+    }
+    let mut line_no = header + 1
+    while line_no <= lines.length() {
+      let line = lines[line_no - 1]
+      if line.trim().length() == 0 {
+        out[line_no] = ()
+        line_no = line_no + 1
+      } else if line_indent(line) >= content_indent {
+        out[line_no] = ()
+        line_no = line_no + 1
+      } else {
+        break
+      }
+    }
+  }
+  out
+}
+
+///|
 /// Rules that look at the bytes rather than the tree: whitespace, line width,
 /// comments and the document marker.
 fn lint_text(
@@ -507,8 +637,12 @@ fn lint_text(
       let trimmed = line.trim()
       if trimmed.length() > 0 && !trimmed.has_prefix("#") {
         seen_meaningful = true
+        // Directives such as `%YAML 1.2` and `%TAG` stand before the
+        // document marker; a document that opens with one is not missing
+        // `---`, and inserting a marker before a directive would make the
+        // stream invalid.
         if !trimmed.has_prefix("---") &&
-          !trimmed.has_prefix("%YAML") &&
+          !trimmed.has_prefix("%") &&
           config.severity("document-start") != Off {
           diagnostics.push(
             Diagnostic::new(
@@ -752,7 +886,8 @@ pub fn lint_source(
         "cannot parse YAML: \{info}",
       )
   }
-  let text = lint_text(file, normalised, config, linter.block_lines)
+  let blocks = block_scalar_lines_from_starts(normalised, linter.block_starts)
+  let text = lint_text(file, normalised, config, blocks)
   for d in text {
     linter.diagnostics.push(d)
   }
@@ -816,6 +951,10 @@ pub fn fix_source(
   file : String,
   source : String,
 ) -> (String, Array[Diagnostic]) {
+  // Work on the BOM-stripped text.  Splitting the original would leave the BOM
+  // at the start of the first line, and inserting `---` in front would move it
+  // to line 2, where it silently becomes part of the first key.
+  let source = strip_bom(source)
   let (diagnostics, _) = lint_source(config, file, source)
   let mut needs_final_newline = false
   let mut needs_marker = false

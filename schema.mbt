@@ -255,21 +255,18 @@ fn validate_at(
     None => ()
   }
   match rules.get("enum") {
-    Some(@json.Json::Array(options)) =>
-      if is_null {
-        ()
-      } else {
-        let mut found = false
-        for option in options {
-          if option.equal(value) {
-            found = true
-            break
-          }
-        }
-        if !found {
-          issue(issues, path, "value is not one of the allowed values")
+    Some(@json.Json::Array(options)) => {
+      let mut found = false
+      for option in options {
+        if option.equal(value) {
+          found = true
+          break
         }
       }
+      if !found {
+        issue(issues, path, "value is not one of the allowed values")
+      }
+    }
     _ => ()
   }
   match value {
@@ -290,7 +287,12 @@ fn validate_at(
       }
     }
     @json.Json::String(s) => {
-      let len = s.length()
+      // JSON Schema counts Unicode code points, not UTF-16 code units, so an
+      // emoji is one character (String::length would count it as two).
+      let mut len = 0
+      for _c in s {
+        len = len + 1
+      }
       match rules.get("minLength") {
         Some(@json.Json::Number(min, ..)) =>
           if len.to_double() < min {

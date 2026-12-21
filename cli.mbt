@@ -166,22 +166,6 @@ fn write_source(path : String, text : String) -> Bool {
 }
 
 ///|
-fn to_int(text : StringView, fallback : Int32) -> Int32 {
-  let chars = chars_of(text)
-  if chars.length() == 0 {
-    return fallback
-  }
-  let mut value = 0
-  for c in chars {
-    match digit_value(c) {
-      Some(d) => value = value * 10 + d
-      None => return fallback
-    }
-  }
-  value
-}
-
-///|
 /// The result of reading one command's arguments.
 priv struct Opts {
   flags : Map[String, String]
@@ -249,8 +233,74 @@ fn Opts::get(self : Opts, name : String) -> String {
 }
 
 ///|
-fn Opts::int(self : Opts, name : String, fallback : Int32) -> Int32 {
-  to_int(self.get(name), fallback)
+fn parse_int_strict(text : StringView) -> Int32? {
+  let chars = chars_of(text)
+  if chars.length() == 0 {
+    return None
+  }
+  let mut i = 0
+  let mut sign = 1
+  if chars[0] == '-' {
+    sign = -1
+    i = 1
+  } else if chars[0] == '+' {
+    i = 1
+  }
+  if i >= chars.length() {
+    return None
+  }
+  let mut value = 0
+  for j in i..<chars.length() {
+    match digit_value(chars[j]) {
+      Some(d) => value = value * 10 + d
+      None => return None
+    }
+  }
+  Some(value * sign)
+}
+
+///|
+fn checked_int_option(
+  opts : Opts,
+  name : String,
+  fallback : Int32,
+  minimum : Int32,
+) -> (Int32, String?) {
+  if !opts.has(name) {
+    return (fallback, None)
+  }
+  match parse_int_strict(opts.get(name)) {
+    Some(value) =>
+      if value < minimum {
+        (fallback, Some("\{name} must be at least \{minimum}"))
+      } else {
+        (value, None)
+      }
+    None => (fallback, Some("\{name} must be an integer"))
+  }
+}
+
+///|
+fn checked_choice_option(
+  opts : Opts,
+  name : String,
+  allowed : Array[String],
+) -> String? {
+  if !opts.has(name) {
+    return None
+  }
+  let value = opts.get(name)
+  if allowed.contains(value) {
+    return None
+  }
+  let mut list = ""
+  for i in 0..<allowed.length() {
+    if i > 0 {
+      list = list + "|"
+    }
+    list = list + allowed[i]
+  }
+  Some("\{name} must be one of \{list}")
 }
 
 ///|
@@ -344,6 +394,43 @@ pub fn config_from_yaml(text : String) -> LintConfig {
 }
 
 ///|
+fn known_rule_name(name : String) -> Bool {
+  for i in 0..<rule_catalog.length() {
+    if rule_catalog[i].0 == name {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn valid_config_severity(s : String) -> Bool {
+  match s {
+    "off" | "info" | "warning" | "error" => true
+    _ => false
+  }
+}
+
+///|
+fn checked_integer_option(
+  options : Map[String, @json.Json],
+  key : String,
+  rule : String,
+  minimum : Int32,
+) -> String? {
+  match options.get(key) {
+    None | Some(@json.Json::Null) => None
+    Some(@json.Json::Number(n, ..)) =>
+      if n.floor() != n || n < minimum.to_double() {
+        Some("rule '\{rule}'.\{key} must be an integer of at least \{minimum}")
+      } else {
+        None
+      }
+    Some(_) => Some("rule '\{rule}'.\{key} must be a number")
+  }
+}
+
+///|
 /// Check a `yamlkit.yml` before using it.  Configuration mistakes used to be
 /// ignored silently (a typo in `rules:` or `format:` just did nothing); a
 /// lint or fmt run now fails with exit 2 and names the bad field instead.
@@ -358,27 +445,103 @@ pub fn config_error(text : String) -> String? {
     @json.Json::Null => None
     @json.Json::Object(fields) => {
       match fields.get("max-line-length") {
-        Some(@json.Json::Number(_, ..)) | None => ()
-        _ => return Some("max-line-length must be a number")
+        None | Some(@json.Json::Null) => ()
+        Some(@json.Json::Number(n, ..)) =>
+          if n.floor() != n || n < 1.0 {
+            return Some("max-line-length must be a positive integer")
+          }
+        Some(_) => return Some("max-line-length must be a number")
       }
       match fields.get("rules") {
-        Some(@json.Json::Object(_)) | Some(@json.Json::Null) | None => ()
+        Some(@json.Json::Object(rules)) => {
+          let entries = rules.to_array()
+          for entry in entries {
+            let (name, rule_value) = entry
+            if !known_rule_name(name) {
+              continue
+            }
+            match rule_value {
+              @json.Json::String(severity) =>
+                if !valid_config_severity(severity) {
+                  return Some("rule '\{name}' has unknown level '\{severity}'")
+                }
+              @json.Json::True | @json.Json::False => ()
+              @json.Json::Object(options) => {
+                match options.get("level") {
+                  None | Some(@json.Json::Null) => ()
+                  Some(@json.Json::String(severity)) =>
+                    if !valid_config_severity(severity) {
+                      return Some(
+                        "rule '\{name}' has unknown level '\{severity}'",
+                      )
+                    }
+                  Some(@json.Json::False) => ()
+                  Some(_) =>
+                    return Some(
+                      "rule '\{name}'.level must be a severity string",
+                    )
+                }
+                if name == "line-length" {
+                  match checked_integer_option(options, "max", name, 1) {
+                    Some(message) => return Some(message)
+                    None => ()
+                  }
+                } else if name == "empty-lines" {
+                  match checked_integer_option(options, "max", name, 0) {
+                    Some(message) => return Some(message)
+                    None => ()
+                  }
+                  match checked_integer_option(options, "max-start", name, 0) {
+                    Some(message) => return Some(message)
+                    None => ()
+                  }
+                  match checked_integer_option(options, "max-end", name, 0) {
+                    Some(message) => return Some(message)
+                    None => ()
+                  }
+                } else if name == "hyphens" {
+                  match
+                    checked_integer_option(options, "max-spaces-after", name, 0) {
+                    Some(message) => return Some(message)
+                    None => ()
+                  }
+                }
+              }
+              _ =>
+                return Some(
+                  "rule '\{name}' must be a severity or a mapping of options",
+                )
+            }
+          }
+        }
+        Some(@json.Json::Null) | None => ()
         _ => return Some("rules must be a mapping")
       }
       match fields.get("format") {
         Some(@json.Json::Object(format)) => {
           match format.get("indent") {
-            Some(@json.Json::Number(_, ..)) | Some(@json.Json::Null) | None =>
-              ()
-            _ => return Some("format.indent must be a number")
+            None | Some(@json.Json::Null) => ()
+            Some(@json.Json::Number(n, ..)) =>
+              if n.floor() != n || n < 1.0 || n > 1000.0 {
+                return Some("format.indent must be a positive integer")
+              }
+            Some(_) => return Some("format.indent must be a number")
           }
           match format.get("layout") {
-            Some(@json.Json::String(_)) | Some(@json.Json::Null) | None => ()
-            _ => return Some("format.layout must be a string")
+            None | Some(@json.Json::Null) => ()
+            Some(@json.Json::String(s)) =>
+              if s != "auto" && s != "block" && s != "flow" {
+                return Some("format.layout must be auto, block or flow")
+              }
+            Some(_) => return Some("format.layout must be a string")
           }
           match format.get("quotes") {
-            Some(@json.Json::String(_)) | Some(@json.Json::Null) | None => ()
-            _ => return Some("format.quotes must be a string")
+            None | Some(@json.Json::Null) => ()
+            Some(@json.Json::String(s)) =>
+              if s != "minimal" && s != "single" && s != "double" {
+                return Some("format.quotes must be minimal, single or double")
+              }
+            Some(_) => return Some("format.quotes must be a string")
           }
           match format.get("sort") {
             Some(@json.Json::True)
@@ -537,6 +700,21 @@ fn cmd_lint(args : Array[String]) -> Int32 {
     )
     return 0
   }
+  match
+    checked_choice_option(opts, "--format", ["text", "json", "sarif", "github"]) {
+    Some(message) => return fails("lint", message)
+    None => ()
+  }
+  match
+    checked_choice_option(opts, "--min-severity", ["info", "warning", "error"]) {
+    Some(message) => return fails("lint", message)
+    None => ()
+  }
+  match
+    checked_choice_option(opts, "--max-severity", ["info", "warning", "error"]) {
+    Some(message) => return fails("lint", message)
+    None => ()
+  }
   if opts.positional.length() == 0 {
     return fails("lint", "no files given")
   }
@@ -642,6 +820,15 @@ fn cmd_fmt(args : Array[String]) -> Int32 {
     )
     return 0
   }
+  match checked_choice_option(opts, "--layout", ["auto", "block", "flow"]) {
+    Some(message) => return fails("fmt", message)
+    None => ()
+  }
+  match
+    checked_choice_option(opts, "--quotes", ["minimal", "single", "double"]) {
+    Some(message) => return fails("fmt", message)
+    None => ()
+  }
   if opts.positional.length() == 0 {
     return fails("fmt", "no files given")
   }
@@ -668,10 +855,15 @@ fn cmd_fmt(args : Array[String]) -> Int32 {
     Some(options) => options
     None => return 2
   }
-  let indent = if opts.has("--indent") {
-    opts.int("--indent", configured.indent)
-  } else {
-    configured.indent
+  let (indent, indent_error) = checked_int_option(
+    opts,
+    "--indent",
+    configured.indent,
+    1,
+  )
+  match indent_error {
+    Some(message) => return fails("fmt", message)
+    None => ()
   }
   let layout = if opts.has("--layout") {
     opts.get("--layout")
@@ -768,7 +960,27 @@ fn chosen_document(
   opts : Opts,
   documents : Array[@yaml.Node],
 ) -> Int32? {
-  let index = opts.int("--document", 0)
+  let index = if !opts.has("--document") {
+    0
+  } else {
+    match parse_int_strict(opts.get("--document")) {
+      Some(value) => {
+        if value < 0 {
+          eprintln(
+            "\{program_name} \{command}: --document must be a non-negative integer",
+          )
+          return None
+        }
+        value
+      }
+      None => {
+        eprintln(
+          "\{program_name} \{command}: --document must be a non-negative integer",
+        )
+        return None
+      }
+    }
+  }
   if index < 0 || index >= documents.length() {
     eprintln(
       "\{program_name} \{command}: document \{index} does not exist; the stream has \{documents.length()}",
@@ -793,6 +1005,14 @@ fn value_output(node : @yaml.Node, format : String, indent : Int32) -> String {
 }
 
 ///|
+fn raw_is_collection(node : @yaml.Node) -> Bool {
+  match node.kind {
+    @yaml.Kind::Mapping(_) | @yaml.Kind::Sequence(_) => true
+    _ => false
+  }
+}
+
+///|
 fn cmd_get(args : Array[String]) -> Int32 {
   let opts = parse_opts(args, ["--format", "--indent", "--document"], [
     "--json", "--yaml", "--raw", "--all", "-h", "--help",
@@ -807,11 +1027,15 @@ fn cmd_get(args : Array[String]) -> Int32 {
     )
     return 0
   }
-  if opts.positional.length() < 2 {
+  match checked_choice_option(opts, "--format", ["yaml", "json", "raw"]) {
+    Some(message) => return fails("get", message)
+    None => ()
+  }
+  if opts.positional.length() != 2 {
     return fails("get", "usage: yamlkit get <path> <file>")
   }
   let path = opts.positional[0]
-  let file = opts.positional[opts.positional.length() - 1]
+  let file = opts.positional[1]
   let source = match read_source(file) {
     Some(source) => source
     None => return 2
@@ -839,12 +1063,25 @@ fn cmd_get(args : Array[String]) -> Int32 {
   } else {
     "yaml"
   }
-  let indent = opts.int("--indent", 2)
+  let (indent, indent_error) = checked_int_option(opts, "--indent", 2, 0)
+  match indent_error {
+    Some(message) => return fails("get", message)
+    None => ()
+  }
   if opts.has("--all") {
     let hits = select_path(root, segments)
     if hits.length() == 0 {
       eprintln("\{program_name} get: no value at \{path}")
       return 1
+    }
+    if format == "raw" {
+      for hit in hits {
+        if raw_is_collection(hit) {
+          return fails(
+            "get", "--raw needs a scalar; use --yaml or --json for a collection",
+          )
+        }
+      }
     }
     for hit in hits {
       print_out(value_output(hit, format, indent))
@@ -853,6 +1090,11 @@ fn cmd_get(args : Array[String]) -> Int32 {
   } else {
     match get_path(root, segments) {
       Some(value) => {
+        if format == "raw" && raw_is_collection(value) {
+          return fails(
+            "get", "--raw needs a scalar; use --yaml or --json for a collection",
+          )
+        }
         print_out(value_output(value, format, indent))
         0
       }
@@ -877,7 +1119,7 @@ fn cmd_set(args : Array[String]) -> Int32 {
     print_out("Usage: yamlkit set <path> <value> <file> [-i] [--document N]")
     return 0
   }
-  if opts.positional.length() < 3 {
+  if opts.positional.length() != 3 {
     return fails("set", "usage: yamlkit set <path> <value> <file>")
   }
   let path = opts.positional[0]
@@ -930,7 +1172,7 @@ fn cmd_unset(args : Array[String]) -> Int32 {
     print_out("Usage: yamlkit unset <path> <file> [-i] [--document N]")
     return 0
   }
-  if opts.positional.length() < 2 {
+  if opts.positional.length() != 2 {
     return fails("unset", "usage: yamlkit unset <path> <file>")
   }
   let path = opts.positional[0]
@@ -1053,7 +1295,7 @@ fn cmd_diff(args : Array[String]) -> Int32 {
     print_out("Usage: yamlkit diff <before> <after> [--json]")
     return 0
   }
-  if opts.positional.length() < 2 {
+  if opts.positional.length() != 2 {
     return fails("diff", "usage: yamlkit diff <before> <after>")
   }
   let before_source = match read_source(opts.positional[0]) {
@@ -1147,6 +1389,10 @@ fn cmd_check(args : Array[String]) -> Int32 {
     )
     return 0
   }
+  match checked_choice_option(opts, "--format", ["text", "json"]) {
+    Some(message) => return fails("check", message)
+    None => ()
+  }
   if opts.has("--schema") == false || opts.positional.length() == 0 {
     return fails("check", "--schema and at least one file are required")
   }
@@ -1232,8 +1478,10 @@ fn cmd_gen(args : Array[String]) -> Int32 {
     print_out("Usage: yamlkit gen [--name Root] [--document N] <sample.yaml>")
     return 0
   }
-  if opts.positional.length() < 1 {
-    return fails("gen", "no sample file given")
+  if opts.positional.length() != 1 {
+    return fails(
+      "gen", "usage: yamlkit gen [--name Root] [--document N] <sample.yaml>",
+    )
   }
   let file = opts.positional[0]
   let source = match read_source(file) {
@@ -1263,6 +1511,10 @@ fn cmd_info(args : Array[String]) -> Int32 {
   if wants_help(opts) {
     print_out("Usage: yamlkit info [--format text|json] <file...>")
     return 0
+  }
+  match checked_choice_option(opts, "--format", ["text", "json"]) {
+    Some(message) => return fails("info", message)
+    None => ()
   }
   if opts.positional.length() == 0 {
     return fails("info", "no files given")

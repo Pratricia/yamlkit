@@ -133,7 +133,7 @@ test "cli: set and unset edit a copy of the file" {
   // different documents to whoever reads this next.
   assert_eq(
     read_text(path),
-    "---\nserver:\n  port: 9090\n  tls:\n    enabled: true\nlogging:\n  {}\n",
+    "---\nserver:\n  port: 9090\n  tls:\n    enabled: true\nlogging: {}\n",
   )
 }
 
@@ -425,4 +425,111 @@ test "cli: --no-config disables an explicit config for lint" {
   write_text(target, "---\nflag: yes\n")
   assert_eq(run(["lint", "--config", config, target]), 0)
   assert_eq(run(["lint", "--config", config, "--no-config", target]), 1)
+}
+
+///|
+test "cli: invalid option values are usage errors" {
+  let dir = scratch_dir()
+  let target = "\{dir}/opts.yaml"
+  write_text(target, "---\na: 1\nlist:\n  - x\n")
+  assert_eq(run(["lint", "--format", "bogus", target]), 2)
+  assert_eq(run(["lint", "--min-severity", "bogus", target]), 2)
+  assert_eq(run(["fmt", "--layout", "bogus", target]), 2)
+  assert_eq(run(["fmt", "--quotes", "bogus", target]), 2)
+  assert_eq(run(["fmt", "--indent", "abc", target]), 2)
+  assert_eq(run(["fmt", "--indent", "0", target]), 2)
+  assert_eq(run(["get", "a", target, "--format", "bogus"]), 2)
+  assert_eq(run(["get", "a", target, "--document", "abc"]), 2)
+  assert_eq(run(["get", "a", target, "--document", "-1"]), 2)
+  assert_eq(run(["get", "a", target, "--indent", "x"]), 2)
+  assert_eq(run(["get", "a", target, "extra"]), 2)
+  assert_eq(run(["set", "a", "2", target, "extra"]), 2)
+  assert_eq(run(["unset", "a", target, "extra"]), 2)
+  assert_eq(run(["diff", target, target, "extra"]), 2)
+  assert_eq(run(["gen", target, "extra"]), 2)
+  assert_eq(
+    run([
+      "check", "--format", "bogus", "--schema", "examples/server.schema.yaml", target,
+    ]),
+    2,
+  )
+  assert_eq(run(["info", "--format", "bogus", target]), 2)
+  assert_eq(run(["gen", "--document", "abc", target]), 2)
+  assert_eq(run(["set", "a", "2", target, "--document", "abc"]), 2)
+  assert_eq(run(["unset", "a", target, "--document", "abc"]), 2)
+}
+
+///|
+test "cli: invalid config values are rejected for lint and fmt" {
+  let dir = scratch_dir()
+  let target = "\{dir}/bad-values.yaml"
+  write_text(target, "---\na: 1\n")
+  let config = "\{dir}/bad-values.yml"
+  write_text(config, "rules:\n  truthy: errorr\n")
+  assert_eq(run(["lint", "--config", config, target]), 2)
+  write_text(config, "rules:\n  line-length:\n    max: nope\n")
+  assert_eq(run(["lint", "--config", config, target]), 2)
+  write_text(config, "format:\n  layout: bogus\n")
+  assert_eq(run(["fmt", "--config", config, target]), 2)
+  write_text(config, "format:\n  indent: 0\n")
+  assert_eq(run(["fmt", "--config", config, target]), 2)
+}
+
+///|
+test "cli: lint --fix strips a BOM before adding a marker and keeps directives" {
+  let dir = scratch_dir()
+  let bom = "\{dir}/bom-fix.yaml"
+  write_text(bom, "\u{FEFF}a: 1\n")
+  assert_eq(run(["lint", "--fix", bom]), 0)
+  assert_eq(read_text(bom), "---\na: 1\n")
+  assert_eq(run(["get", "a", bom]), 0)
+  let tag = "\{dir}/tag-fix.yaml"
+  let tagged = "%TAG !e! tag:example.com,2000:app/\n---\na: 1\n"
+  write_text(tag, tagged)
+  assert_eq(run(["lint", tag]), 0)
+  assert_eq(run(["lint", "--fix", tag]), 0)
+  assert_eq(read_text(tag), tagged)
+}
+
+///|
+test "cli: --raw rejects a collection and accepts a scalar" {
+  let dir = scratch_dir()
+  let target = "\{dir}/raw.yaml"
+  write_text(target, "---\nlist:\n  - a\nnum: 7\n")
+  assert_eq(run(["get", "list", target, "--raw"]), 2)
+  assert_eq(run(["get", "num", target, "--raw"]), 0)
+}
+
+///|
+test "cli: flow layout keeps block scalar content and trailing comments" {
+  let dir = scratch_dir()
+  let literal = "\{dir}/flow-literal.yaml"
+  let source = "literal: |\n  a\n  b\n"
+  write_text(literal, source)
+  assert_eq(run(["fmt", "-w", "--layout", "flow", literal]), 0)
+  assert_eq(read_text(literal), source)
+  let comments = "\{dir}/flow-comments.yaml"
+  let with_comments = "a: |\n  # tail\n# tail\n"
+  write_text(comments, with_comments)
+  assert_eq(run(["fmt", "-w", "--layout", "flow", comments]), 0)
+  assert_eq(read_text(comments), with_comments)
+}
+
+///|
+test "cli: wildcard set and unset edit every matching child" {
+  let dir = scratch_dir()
+  let target = "\{dir}/wild.yaml"
+  write_text(target, "---\nlist:\n  - x: 1\n  - x: 2\n")
+  assert_eq(run(["set", "list[*].x", "9", target, "-i"]), 0)
+  assert_eq(read_text(target), "---\nlist:\n  - x: 9\n  - x: 9\n")
+  assert_eq(run(["unset", "list[*].x", target, "-i"]), 0)
+  assert_eq(read_text(target), "---\nlist:\n  - {}\n  - {}\n")
+}
+
+///|
+test "cli: quoted path keys reach keys with quotes and backslashes" {
+  let dir = scratch_dir()
+  let target = "\{dir}/quoted-path.yaml"
+  write_text(target, "\"a\\\"b.c\\\\d\": ok\n")
+  assert_eq(run(["get", "\"a\\\"b.c\\\\d\"", target]), 0)
 }
