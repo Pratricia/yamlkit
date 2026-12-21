@@ -111,7 +111,7 @@ What `yamlkit` adopted from this round:
   controls other than NEL. The community parser accepts them silently, so
   `yamlkit` reports `non-printable` itself.
 - **Alias-bomb limits** (yamlfmt/go-yaml). `resolve_aliases` stops after 64
-  alias hops or 200,000 visited nodes in addition to cycle detection, so
+  alias hops or 10,000 visited nodes in addition to cycle detection, so
   `get --json`, `diff --json` and `gen` stay finite on "billion laughs"
   documents.
 - **Symlink-safe writes and walks** (yq's `--inplace` advisory, Prettier's

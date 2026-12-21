@@ -103,7 +103,7 @@ test "conformance: an alias bomb is bounded" {
   let resolved = @yamlkit.resolve_aliases(root)
   let stats = @yamlkit.node_stats(resolved)
   assert_true(stats.nodes > 0)
-  assert_true(stats.nodes < 250_000)
+  assert_true(stats.nodes < 15_000)
   ignore(@yamlkit.to_json_text(resolved, 2))
 }
 

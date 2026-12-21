@@ -265,11 +265,14 @@ can be turned off for one invocation.
 
 The tool has no network client, no subprocess execution, no environment
 interpolation and no expression evaluator. Two resource limits guard alias
-expansion in `resolve_aliases`: at most 64 alias hops and at most 200,000
-visited nodes. A cycle is stopped by anchor name regardless, and hitting a
-limit leaves the remaining aliases in place, so callers still receive a
-finite tree. This mirrors the alias-ratio/depth limits of Go's yaml.v3 (and
-therefore yamlfmt) without copying its code.
+expansion in `resolve_aliases`: at most 64 alias hops and at most 10,000
+visited nodes while copying targets. A cycle is stopped by anchor name
+regardless, and an alias that cannot be expanded (cycle, missing anchor,
+depth or budget limit) becomes a null placeholder. Leaving the alias node in
+the tree would let `moonyaml`'s `Node::to_json` expand it again through the
+anchor map with no bound and exhaust memory; with the placeholder, JSON
+conversion is finite. This mirrors the alias-ratio/depth limits of Go's
+yaml.v3 (and therefore yamlfmt) without copying its code.
 
 `write_source` checks `@fs.kind(path, follow_symlink=false)` before writing:
 symlinks and non-regular files are refused with exit `2`. `collect_yaml`

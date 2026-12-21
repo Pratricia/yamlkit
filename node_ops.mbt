@@ -115,16 +115,17 @@ fn keep_meta(new_node : @yaml.Node, old : @yaml.Node) -> @yaml.Node {
 /// not, because they must write the `&`/`*` back exactly as written.
 ///
 /// A reference cycle (YAML forbids one, a broken document might contain one)
-/// stops and leaves the alias in place instead of looping.  Expansion is also
+/// stops with a null placeholder instead of looping.  Expansion is also
 /// bounded by depth and total node visits, so a "billion laughs" document
 /// (anchors that reference ten copies of each other) cannot exhaust memory
-/// while `get --json`, `diff --json` or `gen` resolves aliases.  Both limits
-/// mirror the alias-ratio and depth limits of Go's yaml.v3, which yamlfmt's
-/// formatter inherits.
+/// while `get --json`, `diff --json` or `gen` resolves aliases.  Aliases that
+/// hit a limit also become null so `moonyaml`'s later `to_json` cannot expand
+/// them through the anchor map without a bound.  The limits mirror the
+/// alias-ratio and depth limits of Go's yaml.v3, which yamlfmt inherits.
 let max_alias_depth : Int32 = 64
 
 ///|
-let max_alias_nodes : Int32 = 200_000
+let max_alias_nodes : Int32 = 10_000
 
 ///|
 priv struct AliasBudget {
@@ -217,13 +218,24 @@ fn strip_anchor(node : @yaml.Node) -> @yaml.Node {
 ///|
 
 ///|
+/// Placeholder for an alias that cannot be expanded (cycle, missing anchor,
+/// depth or node budget exceeded).  Leaving the alias node in the tree would
+/// let `moonyaml`'s unbounded `to_json` expand it later through the anchor map;
+/// a null node keeps the JSON projection finite.
+fn unresolved_alias() -> @yaml.Node {
+  @yaml.Node::of_kind(@yaml.Kind::Null, "null")
+}
+
+///|
 /// Expand aliases while walking one path through the document.  `visiting`
 /// holds the anchor names currently being expanded: a document that points an
 /// anchor at itself (YAML forbids it, a hand-written file can contain it)
-/// stops with the alias left in place instead of recursing forever.
+/// stops and leaves a null placeholder instead of recursing forever.
 /// `alias_depth` counts alias hops, not tree depth, so a legitimate deeply
-/// nested mapping is unaffected.  Once either limit is reached the remaining
-/// nodes are returned as written; callers still get a finite result.
+/// nested mapping is unaffected.  Budget is spent only while copying alias
+/// targets (depth > 0), and any alias encountered after the limit becomes a
+/// null node; callers still get a finite tree whose JSON conversion cannot
+/// expand anything further.
 fn expand_aliases(
   node : @yaml.Node,
   anchors : Map[String, @yaml.Node],
@@ -231,15 +243,14 @@ fn expand_aliases(
   alias_depth : Int32,
   budget : AliasBudget,
 ) -> @yaml.Node {
-  if budget.remaining <= 0 || alias_depth > max_alias_depth {
-    return node
-  }
-  budget.remaining = budget.remaining - 1
   match node.kind {
     @yaml.Kind::Alias(name) =>
-      if visiting.contains(name) {
-        node
+      if budget.remaining <= 0 ||
+        alias_depth > max_alias_depth ||
+        visiting.contains(name) {
+        unresolved_alias()
       } else {
+        budget.remaining = budget.remaining - 1
         match anchors.get(name) {
           // The reference is replaced by the value, so the definition's
           // anchor is dropped: emitting `&b` at the use site would redefine
@@ -256,10 +267,13 @@ fn expand_aliases(
             ignore(visiting.pop())
             expanded
           }
-          None => node
+          None => unresolved_alias()
         }
       }
     @yaml.Kind::Mapping(pairs) => {
+      if alias_depth > 0 && budget.remaining > 0 {
+        budget.remaining = budget.remaining - 1
+      }
       let out : Array[(@yaml.Node, @yaml.Node)] = []
       for pair in pairs {
         let (k, v) = pair
@@ -268,13 +282,21 @@ fn expand_aliases(
       with_kind(node, @yaml.Kind::Mapping(out))
     }
     @yaml.Kind::Sequence(items) => {
+      if alias_depth > 0 && budget.remaining > 0 {
+        budget.remaining = budget.remaining - 1
+      }
       let out : Array[@yaml.Node] = []
       for item in items {
         out.push(expand_aliases(item, anchors, visiting, alias_depth, budget))
       }
       with_kind(node, @yaml.Kind::Sequence(out))
     }
-    _ => node
+    _ => {
+      if alias_depth > 0 && budget.remaining > 0 {
+        budget.remaining = budget.remaining - 1
+      }
+      node
+    }
   }
 }
 

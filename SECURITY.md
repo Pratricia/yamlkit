@@ -29,8 +29,10 @@ input file or command, and what happened. Supported releases are the latest
 - **Bounded alias expansion.** YAML anchors can describe exponential growth
   ("billion laughs"). `get --json`, `diff --json`, `gen` and schema checks
   resolve aliases through `resolve_aliases`, which stops after 64 alias hops
-  or 200,000 visited nodes, and stops cycles by anchor name. The formatter
-  and editor keep aliases as written and never expand them.
+  or 10,000 visited nodes, stops cycles by anchor name, and turns aliases it
+  could not expand into null placeholders so a later JSON conversion cannot
+  expand them unbounded from the anchor map. The formatter and editor keep
+  aliases as written and never expand them.
 - **Conservative fixes.** `lint --fix` only repairs rules with one
   unambiguous answer (line endings, trailing whitespace outside block
   scalars, final newline, document start, comment spacing). It never

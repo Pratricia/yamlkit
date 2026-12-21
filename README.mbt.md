@@ -13,10 +13,10 @@ a ninth one.
 
 ## Status
 
-- 123 unit/CLI tests and one README doctest, all passing
+- 129 unit/CLI tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
-- published on mooncakes.io as `Pratricia/yamlkit@0.1.10`
+- published on mooncakes.io as `Pratricia/yamlkit@0.1.11`
 
 ## Why another YAML project
 
@@ -228,7 +228,10 @@ collections with exit `2`.
 
 `unset` removes the leaf. A mapping left empty stays as `{}`: "empty" and
 "absent" are different documents to whatever reads the file next, so the tool
-does not decide that for you.
+does not decide that for you. An edit that would remove an anchor while an
+alias `*name` still references it is refused with exit `2`, so `set`, `unset`
+and `merge` never write invalid YAML; sequence indexes in `set` paths are
+capped at 100000 so a typo cannot allocate an enormous padding array.
 
 Editing keeps what it was not asked to change: comments, anchors, tags and
 same-line trailing comments all come back. A `$` path is not involved; the
@@ -256,7 +259,10 @@ moon run cmd/yamlkit -- unset metadata.annotations --document 2 k8s.yaml -i
   `document[i]` when there is more than one.
 - `merge` refuses a stream with a clear message rather than merging only the
   first document. Merge is defined for one document per file.
-- `fmt` formats every document and keeps the `---` separators.
+- `fmt` formats every document and keeps the `---` separators. Leading
+  comments between documents are preserved; a comment emitted before a
+  document's own marker is not given a second `---`, so formatting never
+  creates a phantom empty document.
 
 ### Merge
 
@@ -487,7 +493,7 @@ I/O, so `lint` and `diff` drop into a pipeline without a wrapper.
 
 **Untrusted input is bounded.** There is no network client, subprocess,
 environment lookup or expression evaluator. Alias expansion stops after 64
-hops or 200,000 visited nodes, so a "billion laughs" document cannot exhaust
+hops or 10,000 visited nodes, so a "billion laughs" document cannot exhaust
 memory in `get --json`, `diff --json` or `gen`. Directory walks skip
 symlinks, and in-place writes refuse symlinks and non-regular files with exit
 `2`. Config files are validated before use. `SECURITY.md` states the full
@@ -557,11 +563,12 @@ handling, path parsing (including quoted keys with escapes, empty keys and
 wildcards), every mutation, merge semantics, diff operations (including
 document positions), formatting (including a double-format idempotency check,
 flow-safe fallback and key ordering), comment reattachment and trailing
-comments, multi-document editing, directory expansion, schema validation
-(including null enums and Unicode code-point lengths), code generation
-(including colliding names and top-level sequences), unified diff (context,
-insertion, deletion, missing final newline), format configuration, CLI/config
-validation, GitHub annotations and the renderers.
+comments, multi-document editing and leading comments, directory expansion,
+schema validation (including null enums and Unicode code-point lengths), code
+generation (including colliding names and top-level sequences), unified diff
+(context, insertion, deletion, missing final newline), format configuration,
+CLI/config validation, dangling-alias guards, sequence-index bounds, quoted
+keys in `key-order`, GitHub annotations and the renderers.
 `conformance_test.mbt` adds property-style checks over a YAML-shape corpus:
 formatting preserves the JSON value, formatting is idempotent across
 profiles, control characters are reported, alias bombs and deep alias chains
@@ -658,7 +665,7 @@ features.
 
 ### Verification
 
-- `moon check --deny-warn`, `moon fmt` clean; 123 tests plus a README doctest, 124 in total.
+- `moon check --deny-warn`, `moon fmt` clean; 129 tests plus a README doctest, 130 in total.
 - `examples/` are exercised by the CI smoke test: lint, `--fix`, format
   idempotency, get/set/merge/diff/check/gen; the smoke script also checks
   symlink refusal, control characters, per-rule config, invalid config and
@@ -682,7 +689,7 @@ published APIs, with licences recorded below.
 |---|---|
 | 01 MoonBit-first | every line of implementation is MoonBit; no wrappers around another language's binary |
 | 02 public repo, steady commits | <https://github.com/Pratricia/yamlkit> |
-| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 124 tests, CI |
+| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 130 tests, CI |
 | 04 substantial addition | new published toolkit; the three existing YAML CLIs convert, demo or check one domain (table above) |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
 | 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md`, `docs/comparison.md`, `docs/testing.md`, `SECURITY.md` and `#proposal` above |

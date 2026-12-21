@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.1.11 — 2026-12-21
+
+Another audit pass over editing, multi-document formatting and path safety:
+
+- **Multi-document leading comments no longer create phantom documents.**
+  Formatting a stream where a comment follows `---` used to emit `---`, the
+  comment and a second `---`, producing an empty document. `emit_stream` now
+  detects an existing marker after leading comments and does not prepend a
+  second one. Output is valid, idempotent and keeps every comment.
+- **Edits refuse to leave dangling aliases.** `set`, `unset` and `merge` check
+  the result with `dangling_aliases` and exit `2` without writing if an anchor
+  they removed is still referenced by `*name` (for example `unset base` when
+  `ref: *base` remains).
+- **`key-order` includes quoted keys.** Previously a quoted key was skipped,
+  so `"b": 1` followed by `a: 2` passed silently.
+- **Sequence index bounds.** Path indexes beyond 100000 in `set` are rejected
+  with exit `2` instead of allocating a huge array of nulls, and overflowing
+  path indexes raise a clean path error instead of wrapping Int32.
+- **Alias bomb protection actually holds through JSON conversion.** Leftover
+  alias nodes were still expanded unbounded by `moonyaml`'s `Node::to_json`
+  through the anchor map, so `get $ --json` on a bomb could still exhaust
+  wasm memory. Unexpanded aliases (cycle, missing anchor, depth or budget
+  limit) now become null placeholders, the budget was lowered from 200,000 to
+  10,000 copied nodes, and the bomb test exercises JSON conversion and runs
+  deterministically.
+- 130 tests (up from 124), adding conformance checks for multi-document
+  comments, dangling aliases, quoted key ordering, index bounds and CLI
+  regressions for each fix.
+
 ## 0.1.10 — 2026-12-21
 
 Audit release after comparing the tool again with mature YAML tooling and
