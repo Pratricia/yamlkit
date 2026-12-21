@@ -13,10 +13,10 @@ a ninth one.
 
 ## Status
 
-- 105 unit/CLI tests and one README doctest, all passing
+- 123 unit/CLI tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
-- published on mooncakes.io as `Pratricia/yamlkit@0.1.9`
+- published on mooncakes.io as `Pratricia/yamlkit@0.1.10`
 
 ## Why another YAML project
 
@@ -176,12 +176,18 @@ c:
 ```
 
 `--indent 4`, `--layout block|flow|auto` and `--quotes minimal|single|double`
-change the profile. Formatting is idempotent — a test formats twice and
-compares. `--check` prints files that would change and exits `1`;
-`--diff` / `-d` prints a unified diff with three lines of context;
-`--list-different` / `-l` prints only the paths. All three are read-only and
-exit `1` when something differs, so CI can pick the output it wants. `-w`
-rewrites in place.
+change the profile. `--layout flow` writes a collection on one line when
+every child can be inline; a collection containing a block or multi-line
+scalar, or a nested standalone comment, stays in block form so its content
+and comments are not dropped. Plain strings that would change meaning in
+flow context (for example `a,b`) are quoted. Formatting is idempotent — a
+test formats twice and compares. `--check` prints files that would change
+and exits `1`; `--diff` / `-d` prints a unified diff with three lines of
+context; `--list-different` / `-l` prints only the paths. All three are
+read-only and exit `1` when something differs, so CI can pick the output it
+wants. `-w` rewrites in place. Invalid option values (`--layout`,
+`--quotes`, a non-positive `--indent`, an unknown `--format`) are usage
+errors with exit `2`.
 
 Standalone comments are reattached to the node they sit above before the
 rewrite, so they survive and move with their key when `--sort` is used. A `#`
@@ -211,8 +217,14 @@ enabled: false
 ```
 
 `set` creates intermediate mappings, so `set a.b.c 1` works on a document
-that only has `a`. `get --all` with a `*` wildcard prints every match, and a
-path that matches nothing exits `1` rather than pretending it read a value.
+that only has `a`. `*` matches every child in `get` (`--all` prints each
+match), and `set`/`unset` apply to every child: `set 'items[*].x' 9` updates
+each item and `unset 'items[*].x'` removes the key from each. Keys containing
+`.`, `[`, `]`, spaces, quotes or backslashes are quoted in paths, with `\"`,
+`\\`, `\n`, `\t`, `\r` escapes for double-quoted keys; `$[""]` and `""`
+address an empty-string key. A path that matches nothing exits `1` rather
+than pretending it read a value. `--raw` is for scalars and rejects
+collections with exit `2`.
 
 `unset` removes the leaf. A mapping left empty stays as `{}`: "empty" and
 "absent" are different documents to whatever reads the file next, so the tool
@@ -264,7 +276,9 @@ logging:
 ```
 
 Mappings merge recursively, sequences are replaced unless `--append-arrays`
-is given, and scalars from later files win.
+is given, and scalars from later files win. With `--append-arrays`, an
+overlay item already present in the result (compared by JSON value) is not
+added again; duplicates already in the base stay as written.
 
 ### Diff
 
@@ -374,8 +388,10 @@ or to an object with `level` plus options (`line-length.max`,
 leaves the default and `false` silences it. `format` keys mirror the `fmt`
 flags (`indent`, `layout`, `quotes`, `sort`), and command-line flags override
 the file — `--no-sort` turns off `format.sort: true` for one run. A config
-that is not valid YAML or has a wrong type for a known field exits `2` and
-names the field instead of silently running with defaults.
+that is not valid YAML, has a wrong type, an unknown severity name, an
+out-of-range option, an invalid `layout`/`quotes` or `indent` below 1 exits
+`2` and names the field instead of silently running with defaults. Unknown
+rule names are still ignored so a config written for a newer release works.
 
 ## In CI
 
@@ -536,13 +552,16 @@ moon fmt && git diff --exit-code
 moon test --target wasm
 ```
 
-The suite covers each rule, the block-scalar exemption, CRLF handling, path
-parsing (including quoted keys and wildcards), every mutation, merge
-semantics, diff operations (including document positions), formatting
-(including a double-format idempotency check and key ordering), comment
-reattachment, multi-document editing, directory expansion, schema validation,
-code generation, unified diff (context, insertion, deletion, missing final
-newline), format configuration, GitHub annotations and the renderers.
+The suite covers each rule, the block-scalar exemption and line ranges, CRLF
+handling, path parsing (including quoted keys with escapes, empty keys and
+wildcards), every mutation, merge semantics, diff operations (including
+document positions), formatting (including a double-format idempotency check,
+flow-safe fallback and key ordering), comment reattachment and trailing
+comments, multi-document editing, directory expansion, schema validation
+(including null enums and Unicode code-point lengths), code generation
+(including colliding names and top-level sequences), unified diff (context,
+insertion, deletion, missing final newline), format configuration, CLI/config
+validation, GitHub annotations and the renderers.
 `conformance_test.mbt` adds property-style checks over a YAML-shape corpus:
 formatting preserves the JSON value, formatting is idempotent across
 profiles, control characters are reported, alias bombs and deep alias chains
@@ -639,10 +658,11 @@ features.
 
 ### Verification
 
-- `moon check --deny-warn`, `moon fmt` clean; 105 tests plus a README doctest, 106 in total.
+- `moon check --deny-warn`, `moon fmt` clean; 123 tests plus a README doctest, 124 in total.
 - `examples/` are exercised by the CI smoke test: lint, `--fix`, format
   idempotency, get/set/merge/diff/check/gen; the smoke script also checks
-  symlink refusal, control characters, per-rule config and invalid config.
+  symlink refusal, control characters, per-rule config, invalid config and
+  invalid option values, flow layout with block scalars, and BOM fixing.
 - CI runs on Linux, macOS and Windows, plus a native binary job, with
   read-only token permissions and SHA-pinned actions.
 - Every feature above is reachable from the CLI shown in this README.
@@ -662,7 +682,7 @@ published APIs, with licences recorded below.
 |---|---|
 | 01 MoonBit-first | every line of implementation is MoonBit; no wrappers around another language's binary |
 | 02 public repo, steady commits | <https://github.com/Pratricia/yamlkit> |
-| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 106 tests, CI |
+| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 124 tests, CI |
 | 04 substantial addition | new published toolkit; the three existing YAML CLIs convert, demo or check one domain (table above) |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
 | 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md`, `docs/comparison.md`, `docs/testing.md`, `SECURITY.md` and `#proposal` above |

@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.1.10 — 2026-12-21
+
+Audit release after comparing the tool again with mature YAML tooling and
+running adversarial and fuzz inputs (`docs/comparison.md`, `docs/testing.md`).
+Every fix below has a regression test.
+
+- **`fmt --layout flow` no longer loses data.** A flow collection containing
+  a block scalar, multi-line scalar or nested standalone comment is kept in
+  block form (the emitter used to write `[]`), and plain scalars that become
+  flow syntax (such as `a,b`) are quoted. Nested comments are preserved.
+- **Trailing comments are placed reliably.** A trailing comment whose text
+  also appears in a string or block scalar is no longer dropped, and comments
+  after a block scalar are no longer mistaken for scalar content or
+  duplicated. Text rules now use the real source line range of block scalars:
+  folded scalars no longer leak content lines to lint and the line right
+  after a literal scalar is linted again.
+- **`lint --fix` handles BOM and directives.** A BOM is stripped before the
+  `---` marker is added (it used to end up after `---`, inside the first key),
+  and a stream opening with `%TAG`/`%YAML` is not treated as missing `---`.
+- **Strict CLI and config validation.** Invalid `--format`, `--layout`,
+  `--quotes`, `--indent` (including `0`), `--document` (non-integer or
+  negative), invalid severity names, wrong option types/ranges, an invalid
+  `format.layout`/`format.quotes` or `format.indent: 0` now exit `2` with a
+  message instead of silently using defaults or, for indent zero, changing
+  the document structure. Extra positional arguments are rejected.
+  `--raw` refuses collections.
+- **`set`/`unset` support `*`** instead of silently doing nothing, and an
+  emptied collection prints as `{}`/`[]` cleanly. Path parsing decodes quoted
+  keys (`\"`, `\\`, `\n`, `\t`, `\r`, single-quoted `''`), allows an empty
+  key, and `diff` paths quote awkward keys.
+- **Schema fixes:** `enum` rejects `null` unless `null` is allowed or
+  `nullable: true`; `minLength`/`maxLength` count Unicode code points, so
+  emoji are one character.
+- **Code generation fixes:** struct names that collide after CamelCase
+  normalization get a numeric suffix, and a top-level sequence of mappings
+  generates the item struct instead of an empty output.
+- **Unified diff** prints one `\ No newline at end of file` marker for a
+  context line that ends both files without a newline, not two.
+- **JSON/SARIF escaping** covers all U+0000–U+001F control characters.
+- 124 tests (up from 106), including 11 conformance regressions and 7 CLI
+  regressions; `scripts/smoke.sh` covers invalid options, invalid severity,
+  flow layout with block scalars/comments and BOM fixing.
+
 ## 0.1.9 — 2026-12-17
 
 Following a second look at mature YAML tools — their remaining features, their
