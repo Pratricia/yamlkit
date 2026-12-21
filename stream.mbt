@@ -32,6 +32,24 @@ pub fn parse_stream(source : String) -> Array[@yaml.Node] raise @yaml.Refused {
 }
 
 ///|
+/// Whether emitted document text already contains a `---` marker, possibly
+/// after leading comments.  The emitter writes a document's leading comments
+/// before its own `---`; checking only `has_prefix("---")` then prepended a
+/// second marker, turning the comments into an empty document.
+fn part_has_marker(part : String) -> Bool {
+  for line in split_lines(part) {
+    let trimmed = line.trim()
+    if trimmed.length() == 0 || trimmed.has_prefix("#") {
+      continue
+    }
+    return trimmed == "---" ||
+      trimmed.has_prefix("--- ") ||
+      trimmed.has_prefix("---\t")
+  }
+  false
+}
+
+///|
 /// Write a stream back.  Documents after the first always get a `---` marker;
 /// with `always_mark_first` the first one does too (formatting wants a uniform
 /// stream), otherwise the first keeps whatever the source had, because `emit`
@@ -58,7 +76,7 @@ pub fn emit_stream(
   let buf = StringBuilder()
   for i in 0..<documents.length() {
     let part = @yaml.emit(documents[i], indent=level)
-    if (i > 0 || mark_first) && !part.has_prefix("---") {
+    if (i > 0 || mark_first) && !part_has_marker(part) {
       buf.write_string("---\n")
     }
     buf.write_string(part)

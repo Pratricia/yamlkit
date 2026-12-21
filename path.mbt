@@ -60,7 +60,14 @@ fn parse_uint(text : StringView) -> Int32 raise PathError {
   let mut value = 0
   for c in chars {
     match digit_value(c) {
-      Some(d) => value = value * 10 + d
+      Some(d) => {
+        // Bound the accumulator before it can overflow Int32; a config file
+        // does not have a sequence index this large.
+        if value > 100_000_000 {
+          raise PathError("sequence index is too large")
+        }
+        value = value * 10 + d
+      }
       None => raise PathError("`\{text}` is not a sequence index")
     }
   }

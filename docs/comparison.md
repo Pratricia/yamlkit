@@ -125,7 +125,10 @@ What `yamlkit` adopted from this round:
   moving a BOM after `---` and corrupting `%TAG` files, silently ignored
   invalid CLI/config values, schema length counting UTF-16 units and null
   enums, duplicate generated struct names, wildcard `set`/`unset` no-ops and
-  a duplicated no-newline marker in unified diffs.
+  a duplicated no-newline marker in unified diffs. A follow-up (0.1.11) fixed
+  multi-document leading comments producing a phantom empty document, refused
+  edits that leave an alias without its anchor, counted quoted keys in
+  `key-order`, bounded sequence indexes and rejected overflowing path indexes.
 - **Configuration, testing and CI hygiene** (yamllint + yamlfmt + Prettier):
   `SECURITY.md` states the threat model; `docs/testing.md` maps the test
   groups to the mature projects; CI uses `permissions: contents: read`,

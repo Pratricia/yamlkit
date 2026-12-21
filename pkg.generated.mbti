@@ -17,6 +17,8 @@ pub fn config_from_yaml(String) -> LintConfig
 
 pub fn count_by_rule(Array[Diagnostic]) -> Array[(String, Int32)]
 
+pub fn dangling_aliases(@moonyaml.Node) -> Array[String]
+
 pub fn default_style() -> @moonyaml.Style
 
 pub fn diff_nodes(@moonyaml.Node, @moonyaml.Node) -> Array[DiffOp]

@@ -139,6 +139,42 @@ pub fn resolve_aliases(root : @yaml.Node) -> @yaml.Node {
 }
 
 ///|
+fn collect_aliases(node : @yaml.Node, out : Array[String]) -> Unit {
+  match node.kind {
+    @yaml.Kind::Alias(name) => out.push(name)
+    @yaml.Kind::Mapping(pairs) =>
+      for pair in pairs {
+        let (k, v) = pair
+        collect_aliases(k, out)
+        collect_aliases(v, out)
+      }
+    @yaml.Kind::Sequence(items) =>
+      for item in items {
+        collect_aliases(item, out)
+      }
+    _ => ()
+  }
+}
+
+///|
+/// Alias names used in the tree that no anchor defines.  Editing a document
+/// can remove an anchor while leaving `*name` behind; callers such as
+/// `unset` and `set` use this to refuse writing invalid YAML.
+pub fn dangling_aliases(root : @yaml.Node) -> Array[String] {
+  let anchors : Map[String, @yaml.Node] = Map([])
+  collect_anchors(root, anchors)
+  let used : Array[String] = []
+  collect_aliases(root, used)
+  let out : Array[String] = []
+  for name in used {
+    if !anchors.contains(name) && !out.contains(name) {
+      out.push(name)
+    }
+  }
+  out
+}
+
+///|
 fn collect_anchors(
   node : @yaml.Node,
   anchors : Map[String, @yaml.Node],

@@ -533,3 +533,38 @@ test "cli: quoted path keys reach keys with quotes and backslashes" {
   write_text(target, "\"a\\\"b.c\\\\d\": ok\n")
   assert_eq(run(["get", "\"a\\\"b.c\\\\d\"", target]), 0)
 }
+
+///|
+test "cli: fmt keeps multi-document comments without a phantom document" {
+  let dir = scratch_dir()
+  let target = "\{dir}/multi-comment.yaml"
+  write_text(target, "---\n# before a\na: 1\n---\n# before b\nb: 2\n")
+  assert_eq(run(["fmt", "-w", target]), 0)
+  assert_eq(read_text(target), "# before a\n---\na: 1\n# before b\n---\nb: 2\n")
+  assert_eq(run(["lint", "--min-severity", "warning", target]), 0)
+}
+
+///|
+test "cli: edits refuse to leave an alias without its anchor" {
+  let dir = scratch_dir()
+  let target = "\{dir}/dangling.yaml"
+  let source = "base: &b\n  x: 1\nref: *b\n"
+  write_text(target, source)
+  assert_eq(run(["unset", "base", target, "-i"]), 2)
+  assert_eq(read_text(target), source)
+  let nested = "\{dir}/dangling-nested.yaml"
+  let nested_source = "base: &b\n  x: &c 1\nref: *c\n"
+  write_text(nested, nested_source)
+  assert_eq(run(["set", "base", "5", nested, "-i"]), 2)
+  assert_eq(read_text(nested), nested_source)
+}
+
+///|
+test "cli: sequence indexes are bounded and overflow is rejected" {
+  let dir = scratch_dir()
+  let target = "\{dir}/index-bound.yaml"
+  write_text(target, "---\nlist: []\n")
+  assert_eq(run(["set", "list[100001]", "1", target]), 2)
+  assert_eq(run(["get", "list[999999999999999999]", target]), 2)
+  assert_eq(run(["get", "list[100001]", target]), 1)
+}

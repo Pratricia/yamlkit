@@ -171,6 +171,17 @@ expect 0 yamlkit lint --fix "$tmp/bom-fix.yaml"
 contains "---" cat "$tmp/bom-fix.yaml"
 expect 0 yamlkit get a "$tmp/bom-fix.yaml"
 
+# multi-document comments stay comments; edits do not leave dangling aliases
+printf -- '---\n# before a\na: 1\n---\n# before b\nb: 2\n' > "$tmp/multi-comment.yaml"
+expect 0 yamlkit fmt -w "$tmp/multi-comment.yaml"
+grep -q '^# before a$' "$tmp/multi-comment.yaml" || fail "multi-doc comment was lost"
+[ "$(grep -c '^---$' "$tmp/multi-comment.yaml")" -eq 2 ] ||
+  fail "multi-doc formatting added a phantom document"
+printf -- 'base: &b\n  x: 1\nref: *b\n' > "$tmp/dangling.yaml"
+expect 2 yamlkit unset base "$tmp/dangling.yaml" -i
+grep -q 'base: &b' "$tmp/dangling.yaml" || fail "dangling-alias guard modified the file"
+expect 2 yamlkit set 'list[100001]' 1 "$tmp/multi-comment.yaml"
+
 # a symlink is never rewritten in place, and directory walks skip links
 printf -- '---\nb: 2\na: 1\n' > "$tmp/symlink-target.yaml"
 if ln -s symlink-target.yaml "$tmp/symlink-link.yaml" 2>/dev/null &&

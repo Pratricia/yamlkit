@@ -1013,6 +1013,33 @@ fn raw_is_collection(node : @yaml.Node) -> Bool {
 }
 
 ///|
+fn huge_path_index(segments : Array[Segment], limit : Int32) -> Int32? {
+  for segment in segments {
+    match segment {
+      Index(index) => if index > limit { return Some(index) }
+      _ => ()
+    }
+  }
+  None
+}
+
+///|
+fn dangling_alias_problem(node : @yaml.Node) -> String? {
+  let dangling = dangling_aliases(node)
+  if dangling.length() == 0 {
+    return None
+  }
+  let mut names = ""
+  for i in 0..<dangling.length() {
+    if i > 0 {
+      names = names + ", "
+    }
+    names = names + "*" + dangling[i]
+  }
+  Some("result leaves \{names} without an anchor")
+}
+
+///|
 fn cmd_get(args : Array[String]) -> Int32 {
   let opts = parse_opts(args, ["--format", "--indent", "--document"], [
     "--json", "--yaml", "--raw", "--all", "-h", "--help",
@@ -1140,11 +1167,23 @@ fn cmd_set(args : Array[String]) -> Int32 {
   let segments = parse_path(path) catch {
     PathError(message) => return fails("set", message)
   }
+  match huge_path_index(segments, 100_000) {
+    Some(index) =>
+      return fails(
+        "set",
+        "sequence index \{index} is too large (maximum 100000)",
+      )
+    None => ()
+  }
   let updated = set_path(
     documents[index],
     segments,
     value_from_text(value_text),
   )
+  match dangling_alias_problem(updated) {
+    Some(message) => return fails("set", message)
+    None => ()
+  }
   // Every other document is written back untouched.
   let text = emit_stream(replace_document(documents, index, updated))
   if opts.has("-i") || opts.has("--in-place") {
@@ -1193,6 +1232,10 @@ fn cmd_unset(args : Array[String]) -> Int32 {
     PathError(message) => return fails("unset", message)
   }
   let updated = unset_path(documents[index], segments)
+  match dangling_alias_problem(updated) {
+    Some(message) => return fails("unset", message)
+    None => ()
+  }
   let text = emit_stream(replace_document(documents, index, updated))
   if opts.has("-i") || opts.has("--in-place") {
     if write_source(file, text) {
@@ -1255,6 +1298,10 @@ fn cmd_merge(args : Array[String]) -> Int32 {
       )
     }
     merged = merge_nodes(merged, documents[0], opts.has("--append-arrays"))
+  }
+  match dangling_alias_problem(merged) {
+    Some(message) => return fails("merge", message)
+    None => ()
   }
   let text = to_yaml(merged)
   if opts.has("-i") || opts.has("--in-place") {

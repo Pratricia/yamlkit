@@ -194,7 +194,15 @@ Commands that edit parse every document, replace the selected one with
 `replace_document`, and emit the stream with `---` separators. The default is
 document 0; `--document N` selects another; an index past the end is a usage
 error. `merge` is the exception: it refuses a stream rather than merging the
-first document and dropping the rest.
+first document and dropping the rest. `emit_stream` checks for a `---`
+marker after leading comment lines, not only at the first byte; a document
+whose leading comment was emitted before its own marker used to receive a
+second marker and become an empty document.
+
+Edits check `dangling_aliases` before writing: if `set`, `unset` or `merge`
+would remove an anchor while an alias still references it, the command exits
+`2` and leaves the file unchanged. Sequence indexes in `set` paths are capped
+at 100000 so a typo cannot allocate an enormous padding array.
 
 ### Ordering
 

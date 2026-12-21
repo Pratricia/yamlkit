@@ -126,7 +126,10 @@ only `a`. The value is read as YAML: `42` becomes a number, `true` a boolean,
 `text` a string.
 
 On a stream, only document N changes; every other document is written back
-untouched. An index past the end is a usage error (`2`).
+untouched. An index past the end is a usage error (`2`). A sequence index in
+the path may be at most `100000` (a larger index is rejected with exit `2`
+rather than allocating a huge array of nulls), and an edit whose result would
+leave an alias `*name` without its anchor is refused with exit `2`.
 
 ## unset
 
@@ -142,7 +145,9 @@ mean different things to the next reader, so the choice is left to you.
 `set` and `unset` accept `*` in a path. `set 'items[*].x' 9` writes `x` in
 every item; `unset 'items[*].x'` removes it from every item; a wildcard as the
 last segment replaces every child (`set`) or empties the collection
-(`unset`).
+(`unset`). `unset` refuses with exit `2` if removing the path would delete an
+anchor still referenced by an alias elsewhere in the document, so it never
+writes invalid YAML.
 
 ## merge
 
@@ -153,7 +158,9 @@ yamlkit merge [--append-arrays] [-i|--in-place] <base> <overlay...>
 Mappings merge recursively and later files win. Sequences are replaced unless
 `--append-arrays` is given; then overlay items not already present in the
 result (compared by JSON value) are appended, while duplicates already in the
-base stay as written. With `-i`, the result goes back into `<base>`.
+base stay as written. With `-i`, the result goes back into `<base>`. A merge
+whose result would leave an alias without its anchor is refused with exit
+`2`.
 
 Merge is defined for single-document files. A file that holds a stream is
 refused with exit `2` instead of silently merging only its first document.

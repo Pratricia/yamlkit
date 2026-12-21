@@ -376,3 +376,54 @@ test "config: style options fall back safely for indent zero" {
     @yamlkit.to_json_text(@yaml.parse(formatted), 2),
   )
 }
+
+///|
+test "conformance: multi-document leading comments do not add empty docs" {
+  let style = @yamlkit.default_style()
+  let source = "---\n# before a\na: 1\n---\n# before b\nb: 2\n"
+  let formatted = @yamlkit.format_source(source, style)
+  assert_eq(formatted, "# before a\n---\na: 1\n# before b\n---\nb: 2\n")
+  assert_eq(@yamlkit.format_source(formatted, style), formatted)
+  let (diagnostics, _) = @yamlkit.lint_source(
+    @yamlkit.LintConfig::new(),
+    "t.yaml",
+    formatted,
+  )
+  assert_false(has_rule(diagnostics, "empty-document"))
+}
+
+///|
+test "conformance: edits detect anchors removed while aliases remain" {
+  let node = @yaml.parse("base: &b\n  x: 1\nref: *b\n")
+  assert_eq(@yamlkit.dangling_aliases(node).length(), 0)
+  let removed = @yamlkit.unset_path(node, @yamlkit.parse_path("base"))
+  let dangling = @yamlkit.dangling_aliases(removed)
+  assert_eq(dangling.length(), 1)
+  assert_eq(dangling[0], "b")
+  let nested = @yaml.parse("base: &b\n  x: &c 1\nref: *c\n")
+  let replaced = @yamlkit.set_path(
+    nested,
+    @yamlkit.parse_path("base"),
+    @yamlkit.value_from_text("5"),
+  )
+  let inner = @yamlkit.dangling_aliases(replaced)
+  assert_eq(inner.length(), 1)
+  assert_eq(inner[0], "c")
+}
+
+///|
+test "lint: key-order includes quoted keys" {
+  let config = @yamlkit.LintConfig::new()
+  config.set("key-order", @yamlkit.Warning)
+  let (bad, _) = @yamlkit.lint_source(config, "t.yaml", "---\n\"b\": 1\na: 2\n")
+  let diagnostic = first_of(bad, "key-order")
+  assert_true(diagnostic is Some(_))
+  match diagnostic {
+    Some(d) => assert_eq(d.line, 3)
+    None => ()
+  }
+  let (good, _) = @yamlkit.lint_source(
+    config, "t.yaml", "---\n\"a\": 1\nb: 2\n",
+  )
+  assert_false(has_rule(good, "key-order"))
+}

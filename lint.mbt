@@ -327,19 +327,19 @@ impl @yamlc.MarkedEventReceiver for Linter with fn on_event(self, event, marker)
             )
           None => self.stack[depth - 1].keys[value] = line
         }
-        if style_is_plain(style) {
-          if self.stack[depth - 1].has_last_key &&
-            text_gt(self.stack[depth - 1].last_key, value) {
-            self.add(
-              "key-order",
-              line,
-              column,
-              "key '\{value}' sorts before '\{self.stack[depth - 1].last_key}'; move it up or sort the mapping",
-            )
-          }
-          self.stack[depth - 1].last_key = value
-          self.stack[depth - 1].has_last_key = true
+        // Quoted keys participate in ordering too; skipping them made
+        // `"b"` followed by `a` pass silently.
+        if self.stack[depth - 1].has_last_key &&
+          text_gt(self.stack[depth - 1].last_key, value) {
+          self.add(
+            "key-order",
+            line,
+            column,
+            "key '\{value}' sorts before '\{self.stack[depth - 1].last_key}'; move it up or sort the mapping",
+          )
         }
+        self.stack[depth - 1].last_key = value
+        self.stack[depth - 1].has_last_key = true
         self.stack[depth - 1].expecting_key = false
       } else {
         if in_map {

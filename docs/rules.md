@@ -136,8 +136,9 @@ The message names the line of the first definition. Not fixed automatically.
 
 ## key-order (off)
 
-Keys of a mapping are not in ascending order. Off by default because order can
-carry meaning in some formats; turn it on for configuration trees.
+Keys of a mapping are not in ascending order. Quoted and plain keys both
+participate, compared as text. Off by default because order can carry meaning
+in some formats; turn it on for configuration trees.
 
 `yamlkit fmt --sort` fixes a whole file; `lint --fix` does not reorder keys.
 
