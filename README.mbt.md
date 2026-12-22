@@ -13,10 +13,10 @@ a ninth one.
 
 ## Status
 
-- 132 unit/CLI tests and one README doctest, all passing
+- 134 unit/CLI tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
-- published on mooncakes.io as `Pratricia/yamlkit@0.1.13`
+- published on mooncakes.io as `Pratricia/yamlkit@0.1.14`
 
 ## Why another YAML project
 
@@ -314,8 +314,9 @@ before and after values, ready to feed to another tool.
 The supported subset is what configuration files use: `type`, `enum`,
 `const`, `required`, `properties`, `additionalProperties`, `minProperties`,
 `maxProperties`, `items`, `uniqueItems`, `minimum`, `maximum`, `minLength`,
-`maxLength`, `minItems`, `maxItems`, `nullable`, `allOf`, `anyOf`, `oneOf`
-and local `$ref` (`#/$defs/...`, `#/definitions/...`, `#`). `--format json`
+`maxLength`, `minItems`, `maxItems`, `exclusiveMinimum`, `exclusiveMaximum`,
+`multipleOf`, `not`, `contains`, `nullable`, `allOf`, `anyOf`, `oneOf` and
+local `$ref` (`#/$defs/...`, `#/definitions/...`, `#`). `--format json`
 prints the findings as objects for another tool to consume.
 
 `moon run cmd/yamlkit -- check --schema examples/server.schema.yaml examples/settings.bad.yaml`:
@@ -354,7 +355,7 @@ examples/deployment.yaml: documents=1 nodes=52 mappings=13 sequences=3 scalars=3
 | `empty-document` | warning | a document has no content |
 | `duplicate-key` | error | a mapping repeats a key; the first line is named |
 | `key-order` | off | keys are not in ascending order |
-| `truthy` | warning | `yes`/`no`/`on`/`off` are booleans in YAML 1.1 |
+| `truthy` | warning | `yes`/`no`/`on`/`off` are booleans in YAML 1.1, in keys and values |
 | `octal-like` | warning | `0755` is octal in YAML 1.1 |
 | `sexagesimal` | info | `1:30` is base 60 in YAML 1.1 |
 | `comment-spacing` | warning | a comment starts with `#` and no space |
@@ -397,7 +398,8 @@ format:
 when it exists; `--config FILE` selects another file and `--no-config` ignores
 configuration entirely. A rule is set to `off`, `info`, `warning` or `error`,
 or to an object with `level` plus options (`line-length.max`,
-`empty-lines.max/max-start/max-end`, `hyphens.max-spaces-after`). `true`
+`empty-lines.max/max-start/max-end`, `hyphens.max-spaces-after`,
+`truthy.check-keys`, default true). `true`
 leaves the default and `false` silences it. `format` keys mirror the `fmt`
 flags (`indent`, `layout`, `quotes`, `sort`), and command-line flags override
 the file — `--no-sort` turns off `format.sort: true` for one run. A config
@@ -674,7 +676,7 @@ features.
 
 ### Verification
 
-- `moon check --deny-warn`, `moon fmt` clean; 132 tests plus a README doctest, 133 in total.
+- `moon check --deny-warn`, `moon fmt` clean; 134 tests plus a README doctest, 135 in total.
 - `examples/` are exercised by the CI smoke test: lint, `--fix`, format
   idempotency, get/set/merge/diff/check/gen; the smoke script also checks
   symlink refusal, control characters, per-rule config, invalid config and
@@ -698,7 +700,7 @@ published APIs, with licences recorded below.
 |---|---|
 | 01 MoonBit-first | every line of implementation is MoonBit; no wrappers around another language's binary |
 | 02 public repo, steady commits | <https://github.com/Pratricia/yamlkit> |
-| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 133 tests, CI |
+| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 135 tests, CI |
 | 04 substantial addition | new published toolkit; the three existing YAML CLIs convert, demo or check one domain (table above) |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
 | 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md`, `docs/comparison.md`, `docs/testing.md`, `SECURITY.md` and `#proposal` above |

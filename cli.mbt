@@ -4,7 +4,7 @@
 ///|
 /// The version printed by `yamlkit version`.  Kept in step with `moon.mod` by
 /// a test.
-pub let version : String = "0.1.13"
+pub let version : String = "0.1.14"
 
 ///|
 /// The name the tool answers to.

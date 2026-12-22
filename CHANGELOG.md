@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.14 — 2026-12-22
+
+Production-parity pass on lint and schema validation:
+
+- **`truthy` now checks mapping keys by default**, matching yamllint, so
+  `yes: 1` or `on: push` are reported. `rules: { truthy: { check-keys: false } }`
+  skips keys for projects that rely on unquoted `on:`; the option is validated
+  as a boolean. The repository's own workflow and `examples/ci.yaml` now quote
+  `"on":`.
+- **More JSON Schema keywords in `check`**: `exclusiveMinimum`,
+  `exclusiveMaximum`, `multipleOf` (with a small floating-point tolerance),
+  `not`, and `contains` (at least one matching array item).
+- 135 tests (up from 133), covering key checking, `check-keys` validation and
+  the new schema keywords.
+
 ## 0.1.13 — 2026-12-22
 
 - **Comments inside multi-line flow collections are no longer lost.**
