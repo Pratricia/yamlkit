@@ -130,7 +130,9 @@ What `yamlkit` adopted from this round:
   edits that leave an alias without its anchor, counted quoted keys in
   `key-order`, bounded sequence indexes and rejected overflowing path indexes.
   The 0.1.12 follow-up quotes newly created unsafe keys and preserves document
-  comments, anchors and markers when `set` replaces the root document.
+  comments, anchors and markers when `set` replaces the root document. 0.1.13
+  collects comments inside multi-line flow collections so the formatter no
+  longer drops them.
 - **Configuration, testing and CI hygiene** (yamllint + yamlfmt + Prettier):
   `SECURITY.md` states the threat model; `docs/testing.md` maps the test
   groups to the mature projects; CI uses `permissions: contents: read`,

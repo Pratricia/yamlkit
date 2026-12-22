@@ -463,3 +463,35 @@ test "conformance: created keys are quoted and root edits keep metadata" {
     "{\n  \"b\": 2\n}",
   )
 }
+
+///|
+test "conformance: comments inside multi-line flow collections survive" {
+  let style = @yamlkit.default_style()
+  let source = "flow: {\n  # before a\n  a: 1, # after a\n  # before b\n  b: 2\n}\n"
+  let formatted = @yamlkit.format_source(source, style)
+  assert_eq(
+    formatted, "# before a\n# after a\n# before b\nflow: {a: 1, b: 2}\n",
+  )
+  assert_eq(@yamlkit.format_source(formatted, style), formatted)
+  assert_eq(
+    @yamlkit.to_json_text(@yaml.parse(source), 2),
+    @yamlkit.to_json_text(@yaml.parse(formatted), 2),
+  )
+  let quoted = @yamlkit.format_source(
+    "flow: [\n  \"# not comment\", # real note\n  x\n]\n", style,
+  )
+  assert_true(quoted.contains("# not comment"))
+  assert_true(quoted.contains("# real note"))
+  assert_eq(@yamlkit.format_source(quoted, style), quoted)
+  let root = @yamlkit.format_source("{\n  # root note\n  a: 1\n}\n", style)
+  assert_true(root.contains("# root note"))
+  assert_true(root.contains("{a: 1}"))
+  let seq_source = "- {\n    a: 1 # inline\n  }\n- 2\n"
+  let seq = @yamlkit.format_source(seq_source, style)
+  assert_true(seq.contains("# inline"))
+  assert_eq(
+    @yamlkit.to_json_text(@yaml.parse(seq_source), 2),
+    @yamlkit.to_json_text(@yaml.parse(seq), 2),
+  )
+  assert_eq(@yamlkit.format_source(seq, style), seq)
+}

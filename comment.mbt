@@ -12,7 +12,9 @@
 /// Limits, stated plainly:
 ///
 /// - a `#` inside a block scalar is data, not a comment, and is skipped;
-/// - a comment inside a multi-line flow collection is not reattached;
+/// - comments inside a multi-line flow collection are collected by
+///   `scan_flow_line` and attached to the enclosing key/collection (the parser
+///   drops them); their exact position inside a one-line flow is not kept;
 /// - a comment after the last node of a stream is left to `format_source`,
 ///   which appends it for `fmt`.
 
@@ -301,6 +303,60 @@ fn strip_hash(trimmed : StringView) -> String {
 }
 
 ///|
+/// Scan one physical line inside a flow collection: update the bracket depth
+/// and quote state, and collect comments (standalone or after a value) while
+/// ignoring `#` inside quoted scalars.
+fn scan_flow_line(
+  text : String,
+  depth_in : Int32,
+  quote_in : Char,
+) -> (Int32, Char, Array[String]) {
+  let chars = chars_of(text)
+  let mut depth = depth_in
+  let mut quote = quote_in
+  let comments : Array[String] = []
+  let mut i = 0
+  while i < chars.length() {
+    let c = chars[i]
+    if quote != '\u{0}' {
+      if quote == '"' && c == '\\' && i + 1 < chars.length() {
+        i = i + 2
+        continue
+      }
+      if quote == '\'' &&
+        c == '\'' &&
+        i + 1 < chars.length() &&
+        chars[i + 1] == '\'' {
+        i = i + 2
+        continue
+      }
+      if c == quote {
+        quote = '\u{0}'
+      }
+      i = i + 1
+      continue
+    }
+    if c == '"' || c == '\'' {
+      quote = c
+      i = i + 1
+      continue
+    }
+    if c == '#' && (i == 0 || chars[i - 1] == ' ' || chars[i - 1] == '\t') {
+      let comment = chars_slice(chars, i, chars.length()).trim()
+      comments.push(strip_hash(comment))
+      break
+    }
+    if c == '{' || c == '[' {
+      depth = depth + 1
+    } else if c == '}' || c == ']' {
+      depth = depth - 1
+    }
+    i = i + 1
+  }
+  (depth, quote, comments)
+}
+
+///|
 /// Attach every standalone comment in `source` to the node it sits above.
 pub fn attach_comments(
   source : String,
@@ -322,12 +378,38 @@ pub fn attach_comments(
   let mut pending_indent = -1
   let mut doc = 0
   let mut document_started = false
+  let mut flow_active = false
+  let mut flow_depth = 0
+  let mut flow_quote = '\u{0}'
+  let mut flow_doc = 0
+  let mut flow_path : Array[Segment] = []
+  let mut flow_comments : Array[String] = []
   let mut i = 0
   while i < lines.length() {
     let line = lines[i]
     let line_no = i + 1
     let trimmed = line.trim()
     i = i + 1
+    if flow_active {
+      let (depth, quote, comments) = scan_flow_line(
+        line, flow_depth, flow_quote,
+      )
+      flow_depth = depth
+      flow_quote = quote
+      for comment in comments {
+        flow_comments.push(comment)
+      }
+      if flow_depth <= 0 {
+        if flow_comments.length() > 0 {
+          attached[flow_doc].push((flow_path, flow_comments))
+        }
+        flow_comments = []
+        flow_path = []
+        flow_quote = '\u{0}'
+        flow_active = false
+      }
+      continue
+    }
     if trimmed.length() == 0 {
       continue
     }
@@ -386,6 +468,41 @@ pub fn attach_comments(
     if frame.kind == 0 {
       frame.kind = if trimmed.has_prefix("-") { 2 } else { 1 }
     }
+    // Detect a multi-line flow collection opening on this line.  Comments
+    // inside it are parsed away by `moonyaml`; collect them and attach them to
+    // the collection's key/root so formatting cannot silently drop them.
+    let (open_depth, open_quote, open_comments) = scan_flow_line(
+      line, 0, '\u{0}',
+    )
+    if open_depth > 0 {
+      let mut candidate = frame.path
+      if trimmed.has_prefix("-") {
+        let item_path = push_segment(frame.path, Index(frame.next_index))
+        candidate = item_path
+        let rest = strip_leading(trimmed[1:].to_owned()).trim()
+        match split_mapping(rest) {
+          Some((key, value)) =>
+            if value.length() > 0 {
+              candidate = push_segment(item_path, Key(key))
+            }
+          None => ()
+        }
+      } else {
+        match split_mapping(line) {
+          Some((key, value)) =>
+            if value.length() > 0 {
+              candidate = push_segment(frame.path, Key(key))
+            }
+          None => ()
+        }
+      }
+      flow_active = true
+      flow_depth = open_depth
+      flow_quote = open_quote
+      flow_doc = doc
+      flow_path = candidate
+      flow_comments = open_comments
+    }
     if trimmed.has_prefix("-") {
       let index = frame.next_index
       frame.next_index = frame.next_index + 1
@@ -425,6 +542,12 @@ pub fn attach_comments(
             pending = []
           }
       }
+    }
+    if flow_active {
+      // Lines inside the flow collection are handled by scan_flow_line; do
+      // not let the opener's non-empty value seed a bogus child frame.
+      pending_parent = None
+      pending_indent = -1
     }
   }
   let out : Array[@yaml.Node] = []

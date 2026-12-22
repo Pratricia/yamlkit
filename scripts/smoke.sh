@@ -182,6 +182,10 @@ expect 2 yamlkit unset base "$tmp/dangling.yaml" -i
 grep -q 'base: &b' "$tmp/dangling.yaml" || fail "dangling-alias guard modified the file"
 expect 2 yamlkit set 'list[100001]' 1 "$tmp/multi-comment.yaml"
 
+# comments inside a multi-line flow collection are not dropped
+printf -- 'flow: {\n  # flow note\n  a: 1\n}\n' > "$tmp/flow-comment.yaml"
+contains "# flow note" yamlkit fmt "$tmp/flow-comment.yaml"
+
 # unsafe new key names are quoted, and setting the root keeps metadata
 printf -- '---\nbase: 1\n' > "$tmp/newkey.yaml"
 expect 0 yamlkit set 'root."a: b"' v "$tmp/newkey.yaml" -i

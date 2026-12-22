@@ -131,6 +131,14 @@ syntax (for example `a,b`) are quoted. Trailing comments are appended only
 when the emitted body does not already end with those exact lines, and lines
 inside block scalars are excluded when collecting them.
 
+Comments inside a multi-line flow collection are parsed away by `moonyaml`.
+`scan_flow_line` follows bracket depth and quote state across those lines and
+collects both standalone and line-end comments; they are attached to the
+enclosing key/collection and emitted above it, so formatting cannot silently
+drop them. The collection keeps its flow form when the comments sit on an
+enclosing key; a comment attached inside a sequence item keeps that item
+block so the comment stays above it.
+
 Mutation commands (`set`, `unset`, `merge`) build a new tree from the old one
 and re-emit. They never patch text, so the result is always valid YAML. A
 collection that becomes empty through an edit is marked flow so it prints as
@@ -294,7 +302,7 @@ block scalars.
 | Group | What it pins down |
 |---|---|
 | `yamlkit_test.mbt` | every rule, block-scalar exemption, CRLF, paths, all mutations, merge, diff, formatting + idempotency + ordering, comments, multi-document editing, aliases, schema, codegen, renderers, unified diff, format config |
-| `conformance_test.mbt` | semantic preservation and idempotency over a YAML-shape corpus, flow layout with block scalars/comments/commas, trailing-comment placement, block-scalar line ranges, schema null/Unicode length corners, unified-diff missing newline, path escaping, codegen collisions/top-level lists, wildcard edits, JSON control escaping, per-rule config and config errors |
+| `conformance_test.mbt` | semantic preservation and idempotency over a YAML-shape corpus, flow layout with block scalars/comments/commas, comments inside multi-line flow collections, trailing-comment placement, block-scalar line ranges, schema null/Unicode length corners, unified-diff missing newline, path escaping, codegen collisions/top-level lists, wildcard edits, JSON control escaping, per-rule config and config errors |
 | `cli_wbtest.mbt` | `run` with real argument arrays: exit codes and the files it writes, including `--document`, multi-document safety, `fmt --diff`/`-l`/`--config`/`--no-config`, invalid config, GitHub annotations and `--list-files` |
 | `README.mbt.md` | the example in the README actually compiles and passes |
 | `scripts/smoke.sh` | the same commands against a real binary, in a shell, including symlink refusal |
@@ -312,7 +320,8 @@ tools test; the current numbers are in the README.
 - `fmt` does not add `---` to a single-document file; `lint --fix` does.
 - Empty mappings are not pruned by `unset`, because `{}` and absent are
   different documents downstream.
-- A standalone comment inside a multi-line flow collection is not reattached.
+- A comment inside a multi-line flow collection is moved above the enclosing
+  key/collection, not kept inside the flow.
 - A comment after the last node of a document survives `fmt` but not an edit.
 - There is no input-size or timeout limit; parser memory and depth remain the
   upstream libraries' responsibility.
