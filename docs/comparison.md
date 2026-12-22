@@ -146,7 +146,9 @@ What `yamlkit` adopted from this round:
   (Prettier/yamllint-style behavior) with caching. 0.1.18 adds
   `fmt --debug-check`, a runtime semantic guard matching Prettier's
   `--debug-check` contract: re-parse both sides, compare resolved JSON values,
-  and refuse to write or print a file if formatting changed it.
+  and refuse to write or print a file if formatting changed it. 0.1.19 fills
+  schema gaps: boolean schemas, `if`/`then`/`else`, `dependentRequired`,
+  `dependentSchemas`, and `minContains`/`maxContains`.
 - **Configuration, testing and CI hygiene** (yamllint + yamlfmt + Prettier):
   `SECURITY.md` states the threat model; `docs/testing.md` maps the test
   groups to the mature projects; CI uses `permissions: contents: read`,

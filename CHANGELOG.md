@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.19 — 2026-12-22
+
+- **Schema completeness.** Boolean schemas are honored in `validate_at`
+  (`true` accepts everything, `false` rejects with "value is not allowed by
+  schema"), fixing `properties: {x: false}`, `items: false` and `not: false`
+  (which now accepts every value as the spec requires). Added
+  `if`/`then`/`else` (then/else ignored without if), `dependentRequired`,
+  `dependentSchemas`, and `minContains`/`maxContains` for `contains`
+  (`minContains: 0` permits zero matching items; bounds are compared as
+  doubles so huge numbers cannot overflow).
+- **CI runner pin.** The test matrix now uses `macos-15` instead of
+  `macos-latest`; the macOS 26 arm64 pool cancelled jobs without assigning a
+  runner. All four CI jobs pass on the pinned image.
+- 156 tests (up from 155): boolean schema root/subschema checks, six
+  conditional branches, dependent required/schemas and bounded contains;
+  smoke covers bounded contains and conditionals.
+
 ## 0.1.18 — 2026-12-22
 
 - **`fmt --debug-check` semantic guard.** After formatting, both the source

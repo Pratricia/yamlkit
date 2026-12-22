@@ -13,10 +13,10 @@ a ninth one.
 
 ## Status
 
-- 154 unit/CLI tests and one README doctest, all passing
+- 155 unit/CLI tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
-- published on mooncakes.io as `Pratricia/yamlkit@0.1.18`
+- published on mooncakes.io as `Pratricia/yamlkit@0.1.19`
 
 ## Why another YAML project
 
@@ -321,12 +321,14 @@ before and after values, ready to feed to another tool.
 
 The supported subset is what configuration files use: `type`, `enum`,
 `const`, `required`, `properties`, `patternProperties`, `additionalProperties`,
-`propertyNames`, `minProperties`, `maxProperties`, `items`, `uniqueItems`,
-`minimum`, `maximum`, `minLength`, `maxLength`, `minItems`, `maxItems`,
-`exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`, `not`, `contains`,
-`nullable`, `allOf`, `anyOf`, `oneOf` and local `$ref` (`#/$defs/...`,
-`#/definitions/...`, `#`). `--format json` prints the findings as objects for
-another tool to consume.
+`propertyNames`, `dependentRequired`, `dependentSchemas`, `minProperties`,
+`maxProperties`, `items`, `uniqueItems`, `minimum`, `maximum`, `minLength`,
+`maxLength`, `minItems`, `maxItems`, `exclusiveMinimum`, `exclusiveMaximum`,
+`multipleOf`, `not`, `contains` with `minContains`/`maxContains`,
+`if`/`then`/`else`, `nullable`, `allOf`, `anyOf`, `oneOf`, boolean schemas
+(`true` accepts everything, `false` rejects) and local `$ref`
+(`#/$defs/...`, `#/definitions/...`, `#`). `--format json` prints the findings
+as objects for another tool to consume.
 
 `pattern` and `patternProperties` accept the common regular-expression subset
 used by configuration schemas: literals, `.`, `^`/`$`, `[a-z]`/`[^...]`
@@ -632,7 +634,8 @@ comments inside multi-line flow collections, YAML merge keys, ignore/exclude
 globs and per-target upward config discovery (different configs in one run),
 regex/schema pattern, format, patternProperties and propertyNames validation,
 alias-safe array de-duping in merge, `fmt --debug-check` semantic guarding,
-GitHub annotations and the renderers.
+schema boolean schemas, `if`/`then`/`else`, dependencies and bounded
+`contains`, GitHub annotations and the renderers.
 `conformance_test.mbt` adds property-style checks over a YAML-shape corpus:
 formatting preserves the JSON value, formatting is idempotent across
 profiles, control characters are reported, alias bombs and deep alias chains
@@ -734,7 +737,7 @@ Out: a new YAML parser, a language server, full JSON Schema, a general YAML
 
 ### Verification
 
-- `moon check --deny-warn`, `moon fmt` clean; 154 tests plus a README doctest, 155 in total.
+- `moon check --deny-warn`, `moon fmt` clean; 155 tests plus a README doctest, 156 in total.
 - `examples/` are exercised by the CI smoke test: lint, `--fix`, format
   idempotency, get/set/merge/diff/check/gen; the smoke script also checks
   symlink refusal, control characters, per-rule config, invalid config and
@@ -761,7 +764,7 @@ published APIs, with licences recorded below.
 |---|---|
 | 01 MoonBit-first | every line of implementation is MoonBit; no wrappers around another language's binary |
 | 02 public repo, steady commits | <https://github.com/Pratricia/yamlkit> |
-| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 155 tests, CI |
+| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 156 tests, CI |
 | 04 substantial addition | new published toolkit; the three existing YAML CLIs convert, demo or check one domain (table above) |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
 | 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md`, `docs/comparison.md`, `docs/testing.md`, `SECURITY.md` and `#proposal` above |
