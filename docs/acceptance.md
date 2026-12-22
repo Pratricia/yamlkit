@@ -4,7 +4,7 @@ This page maps each acceptance criterion of the December MoonBit hackathon to
 concrete, re-runnable evidence. It is written for the reviewer who has ten
 minutes and a fresh clone.
 
-Last verified: 2026-12-22 · version 0.1.20 · 55 commits · 161 tests (160
+Last verified: 2026-12-23 · version 0.1.20 · 56 commits · 161 tests (160
 unit/conformance/CLI + 1 README doctest)
 
 ## One-command check
@@ -28,7 +28,7 @@ binary job that installs the package and runs the installed `yamlkit`.
 | Criterion | Evidence |
 |---|---|
 | 01 MoonBit-first | Every implementation file is MoonBit (`cli.mbt`, `lint.mbt`, `format.mbt`, `comment.mbt`, `node_ops.mbt`, `ignore.mbt`, `regex.mbt`, `schema.mbt`, `schema_format.mbt`, `stream.mbt`, `gen.mbt`, `diagnostic.mbt`, `unidiff.mbt`, `order.mbt`, `path.mbt`). No wrapper around another language's binary; the CLI entry point is `cmd/yamlkit/main.mbt`. |
-| 02 public repository, traceable commits | <https://github.com/Pratricia/yamlkit>, default branch `main`, 55 commits, tags `v0.1.0` … `v0.1.20`. Each release is a separate commit with its CHANGELOG entry. |
+| 02 public repository, traceable commits | <https://github.com/Pratricia/yamlkit>, default branch `main`, 56 commits, tags `v0.1.0` … `v0.1.20`. Each release is a separate commit with its CHANGELOG entry. |
 | 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`; examples in `examples/`; `scripts/smoke.sh` exercises lint, `--fix`, fmt, get, set, unset, merge, diff, check, gen, info, rules, version, symlink refusal, control characters, per-rule config, invalid config, merge keys, upward config discovery and ignore patterns, schema pattern/format/patternProperties and bounded option values; library example in `examples/embed/`. |
 | 04 meaningful work | New project; the ecosystem audit in the README lists every YAML CLI found (a converter, a demo, a domain checker) and the capabilities none of them has. |
 | 05 open-source compliance | Apache-2.0 (`LICENSE`); dependency licences and usage in [`THIRD_PARTY.md`](../THIRD_PARTY.md); no copied source. |

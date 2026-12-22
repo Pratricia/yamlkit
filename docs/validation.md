@@ -86,7 +86,7 @@ configuration that exposed bug 3 above.)
 ## 3. Non-small benchmark and stress results
 
 The MoonBit `bench/` package generates the workloads in memory and writes the
-same fixtures for CLI stress testing. `scripts/stress.sh` runs 22 end-to-end
+same fixtures for CLI stress testing. `scripts/stress.sh` runs 24 end-to-end
 checks on them; it is part of the native CI smoke job.
 
 Fixtures: 20,000-key mappings (437,784 bytes), a 30,000-item sequence
@@ -114,9 +114,10 @@ Local Windows debug-wasm timings (`moon run bench --target wasm`, 2026-12-22):
 | format 4,000 records, indent 4 + sort | 320,674 bytes | 316 ms |
 | schema check 20k keys (propertyNames regex) | 437,784 bytes | 348 ms |
 
-`scripts/stress.sh` passed all 22 checks on 2026-12-22 (`stress: all checks
+`scripts/stress.sh` passed all 24 checks on 2026-12-22 (`stress: all checks
 passed`): format/debug-check/idempotency, lint, get/set, diff (20,000 changes
-in 1.5 s), merge, schema check, and info on the fixtures above. The script
+in 1.5 s), merge, schema check, indent-4 records, and info on the fixtures
+above. The script
 reports timings per step and treats any wrong exit code, missing marker or
 semantic mismatch as a failure; it is intentionally not a micro-benchmark with
 absolute latency thresholds.
