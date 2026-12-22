@@ -243,7 +243,16 @@ an emoji is one character. `enum` checks null like any other value: null
 matches only when `null` is in the allowed list (or `nullable: true` is set).
 `exclusiveMinimum`/`exclusiveMaximum` are strict numeric bounds, `multipleOf`
 accepts a small floating-point tolerance around integers, `not` inverts a
-subschema and `contains` requires at least one matching array item.
+subschema and `contains` counts matching array items against
+`minContains`/`maxContains` (default minimum 1, `minContains: 0` permits zero).
+Boolean schemas are handled at the top of `validate_at`: `true` accepts, and
+`false` reports "value is not allowed by schema", so `properties: {x: false}`,
+`items: false` and `not: false` follow the spec instead of being silently
+treated as `{}`. `if` validates its subschema into a throwaway issue list and
+applies `then` or `else` accordingly; `then`/`else` without `if` are ignored.
+On objects, `dependentRequired` checks required sibling keys when a trigger key
+is present, and `dependentSchemas` validates the whole object against a
+subschema under the same condition.
 Diagnostic JSON/SARIF escaping covers every U+0000–U+001F character, not only
 newline, carriage return and tab.
 
@@ -402,7 +411,7 @@ block scalars.
 | Group | What it pins down |
 |---|---|
 | `yamlkit_test.mbt` | every rule, block-scalar exemption, CRLF, paths, all mutations, merge, diff, formatting + idempotency + ordering, comments, multi-document editing, aliases, schema, codegen, renderers, unified diff, format config |
-| `conformance_test.mbt` | semantic preservation and idempotency over a YAML-shape corpus, flow layout with block scalars/comments/commas, comments inside multi-line flow collections, trailing-comment placement, block-scalar line ranges, schema null/Unicode/bound/not/contains corners, schema pattern/format/patternProperties/propertyNames, truthy keys and check-keys, alias-safe array merge de-duping, YAML merge keys, unified-diff missing newline, path escaping, codegen collisions/top-level lists, wildcard edits, JSON control escaping, per-rule config and config errors |
+| `conformance_test.mbt` | semantic preservation and idempotency over a YAML-shape corpus, flow layout with block scalars/comments/commas, comments inside multi-line flow collections, trailing-comment placement, block-scalar line ranges, schema null/Unicode/bound/not/contains corners, schema boolean/if-then-else/dependencies/minContains/maxContains, schema pattern/format/patternProperties/propertyNames, truthy keys and check-keys, alias-safe array merge de-duping, YAML merge keys, unified-diff missing newline, path escaping, codegen collisions/top-level lists, wildcard edits, JSON control escaping, per-rule config and config errors |
 | `cli_wbtest.mbt` | `run` with real argument arrays: exit codes and the files it writes, including `--document`, multi-document safety, `fmt --diff`/`-l`/`--config`/`--no-config`, `fmt --debug-check` semantic guard, per-target config discovery with different configs in one lint/fmt/check run, boolean-flag inline values, `--` end-of-options, bounded numeric options, ignore filtering and `--exclude` on lint/fmt/check, merge keys in get/check, unknown config keys, GitHub annotations and `--list-files` |
 | `ignore_wbtest.mbt` | path normalisation/parent/relative helpers, glob star/double-star/classes, ignore anchoring/directories/negation, config validation and upward discovery, numeric config range checks |
 | `regex_wbtest.mbt` | regex literals/anchors/search, classes and escapes, groups/alternation/quantifiers, invalid pattern rejection and linear behavior on hostile backtracking shapes |

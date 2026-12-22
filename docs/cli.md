@@ -221,13 +221,19 @@ yamlkit check --schema <schema.yaml> [--format text|json]
 
 Validates documents against a JSON Schema subset: `type`, `enum`, `const`,
 `required`, `properties`, `patternProperties`, `additionalProperties`,
-`propertyNames`, `minProperties`, `maxProperties`, `items`, `uniqueItems`,
-`minimum`, `maximum`, `minLength`, `maxLength`, `minItems`, `maxItems`,
-`exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`, `not`, `contains`,
-`nullable`, `allOf`, `anyOf`, `oneOf` and local `$ref` (`#/$defs/...`,
-`#/definitions/...`, `#`). Remote references are not fetched. Findings are
-printed as `file: $path: message`; exit `1` if any. `--format json` prints an
-array of `{"file","path","message"}` objects.
+`propertyNames`, `dependentRequired`, `dependentSchemas`, `minProperties`,
+`maxProperties`, `items`, `uniqueItems`, `minimum`, `maximum`, `minLength`,
+`maxLength`, `minItems`, `maxItems`, `exclusiveMinimum`, `exclusiveMaximum`,
+`multipleOf`, `not`, `contains` with `minContains` / `maxContains`,
+`if` / `then` / `else`, `nullable`, `allOf`, `anyOf`, `oneOf`, boolean schemas
+(`true` accepts every value; `false` rejects every value, including in
+`properties`, `items` and `not`), and local `$ref` (`#/$defs/...`,
+`#/definitions/...`, `#`). `dependentRequired` requires listed properties when
+a trigger key is present; `dependentSchemas` applies a subschema to the whole
+object when a trigger key is present; `minContains: 0` allows zero matching
+items. Remote references are not fetched. Findings are printed as
+`file: $path: message`; exit `1` if any. `--format json` prints an array of
+`{"file","path","message"}` objects.
 
 `pattern` and `patternProperties` use a common regex subset: literals, `.`,
 `^`/`$`, `[a-z]` / `[^...]`, `\d`/`\w`/`\s` and negated forms, escapes,

@@ -183,6 +183,11 @@ fn validate_at(
     return
   }
   let rules = match schema {
+    @json.Json::True => return
+    @json.Json::False => {
+      issue(issues, path, "value is not allowed by schema")
+      return
+    }
     @json.Json::Object(rules) => rules
     _ => return
   }
@@ -260,6 +265,22 @@ fn validate_at(
       validate_at(value, sub, root, path, probe, depth + 1)
       if probe.length() == 0 {
         issue(issues, path, "value must not match schema in not")
+      }
+    }
+    _ => ()
+  }
+  match rules.get("if") {
+    Some(if_schema) => {
+      let probe : Array[SchemaIssue] = []
+      validate_at(value, if_schema, root, path, probe, depth + 1)
+      let branch = if probe.length() == 0 {
+        rules.get("then")
+      } else {
+        rules.get("else")
+      }
+      match branch {
+        Some(sub) => validate_at(value, sub, root, path, issues, depth + 1)
+        None => ()
       }
     }
     _ => ()
@@ -433,17 +454,44 @@ fn validate_at(
       }
       match rules.get("contains") {
         Some(sub) => {
-          let mut matched = false
+          let mut count = 0
           for item in items {
             let probe : Array[SchemaIssue] = []
             validate_at(item, sub, root, path, probe, depth + 1)
             if probe.length() == 0 {
-              matched = true
-              break
+              count = count + 1
             }
           }
-          if !matched {
-            issue(issues, path, "array does not contain a matching item")
+          let min_contains : Double = match rules.get("minContains") {
+            Some(@json.Json::Number(n, ..)) => if n < 0.0 { 0.0 } else { n }
+            _ => 1.0
+          }
+          let max_contains : Double? = match rules.get("maxContains") {
+            Some(@json.Json::Number(n, ..)) => Some(n)
+            _ => None
+          }
+          let count_value = count.to_double()
+          if count_value < min_contains {
+            if min_contains == 1.0 && count == 0 {
+              issue(issues, path, "array does not contain a matching item")
+            } else {
+              issue(
+                issues,
+                path,
+                "array has fewer than minContains \{min_contains} matching items",
+              )
+            }
+          }
+          match max_contains {
+            Some(maximum) =>
+              if count_value > maximum {
+                issue(
+                  issues,
+                  path,
+                  "array has more than maxContains \{maximum} matching items",
+                )
+              }
+            None => ()
           }
         }
         _ => ()
@@ -481,6 +529,46 @@ fn validate_at(
                   issue(issues, path, "missing required property '\{name}'")
                 }
               _ => ()
+            }
+          }
+        _ => ()
+      }
+      match rules.get("dependentRequired") {
+        Some(@json.Json::Object(dependencies)) =>
+          for entry in dependencies.to_array() {
+            let (trigger, required) = entry
+            match fields.get(trigger) {
+              Some(_) =>
+                match required {
+                  @json.Json::Array(names) =>
+                    for item in names {
+                      match item {
+                        @json.Json::String(name) =>
+                          if fields.get(name) is None {
+                            issue(
+                              issues,
+                              path,
+                              "property '\{trigger}' requires property '\{name}'",
+                            )
+                          }
+                        _ => ()
+                      }
+                    }
+                  _ => ()
+                }
+              None => ()
+            }
+          }
+        _ => ()
+      }
+      match rules.get("dependentSchemas") {
+        Some(@json.Json::Object(dependencies)) =>
+          for entry in dependencies.to_array() {
+            let (trigger, sub_schema) = entry
+            match fields.get(trigger) {
+              Some(_) =>
+                validate_at(value, sub_schema, root, path, issues, depth + 1)
+              None => ()
             }
           }
         _ => ()

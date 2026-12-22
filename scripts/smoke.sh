@@ -178,6 +178,18 @@ printf -- 'host: -bad-.example.com\nx-env: Bad123\n' > "$tmp/fmt-bad.yaml"
 contains "not a valid hostname" yamlkit check --schema "$tmp/fmt-schema.yaml" "$tmp/fmt-bad.yaml"
 contains "does not match pattern" yamlkit check --schema "$tmp/fmt-schema.yaml" "$tmp/fmt-bad.yaml"
 
+# schema conditionals/dependencies and bounded contains
+printf 'type: array\ncontains:\n  type: integer\nminContains: 2\nmaxContains: 3\n' > "$tmp/contains-schema.yaml"
+printf -- '[1, 2, x]\n' > "$tmp/contains-good.yaml"
+expect 0 yamlkit check --schema "$tmp/contains-schema.yaml" "$tmp/contains-good.yaml"
+printf -- '[1, x]\n' > "$tmp/contains-bad.yaml"
+contains "minContains" yamlkit check --schema "$tmp/contains-schema.yaml" "$tmp/contains-bad.yaml"
+printf 'type: object\ndependentRequired:\n  card: [billing]\nif:\n  required: [strict]\nthen:\n  required: [token]\n' > "$tmp/cond-schema.yaml"
+printf -- 'card: 1\nbilling: x\n' > "$tmp/cond-good.yaml"
+expect 0 yamlkit check --schema "$tmp/cond-schema.yaml" "$tmp/cond-good.yaml"
+printf -- 'strict: true\n' > "$tmp/cond-bad.yaml"
+contains "token" yamlkit check --schema "$tmp/cond-schema.yaml" "$tmp/cond-bad.yaml"
+
 # flow layout keeps block scalars and comments; trailing comments stay once
 printf 'literal: |\n  a\n  b\n# tail\n' > "$tmp/flow-literal.yaml"
 expect 0 yamlkit fmt -w --layout flow "$tmp/flow-literal.yaml"

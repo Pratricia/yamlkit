@@ -605,6 +605,88 @@ test "schema: format validators and unknown formats" {
 }
 
 ///|
+test "schema: boolean schemas, if/then/else and dependencies" {
+  let doc = @yaml.loads("{a: 1}")
+  assert_eq(@yamlkit.validate_schema(doc, @yaml.loads("true")).length(), 0)
+  let denied = @yamlkit.validate_schema(doc, @yaml.loads("false"))
+  assert_eq(denied.length(), 1)
+  assert_true(denied[0].message.contains("not allowed"))
+  // Boolean subschemas: `not: false` accepts everything, `items: false`
+  // rejects a non-empty array.
+  assert_eq(
+    @yamlkit.validate_schema(doc, @yaml.loads("not: false")).length(),
+    0,
+  )
+  assert_eq(@yamlkit.validate_schema(doc, @yaml.loads("not: true")).length(), 1)
+  let closed = @yaml.loads("type: array\nitems: false\n")
+  assert_eq(@yamlkit.validate_schema(@yaml.loads("[]"), closed).length(), 0)
+  let nonempty = @yamlkit.validate_schema(@yaml.loads("[1]"), closed)
+  assert_eq(nonempty.length(), 1)
+  assert_true(nonempty[0].path.contains("[0]"))
+  let conditional = @yaml.loads(
+    "type: object\nproperties:\n  mode:\n    type: string\nif:\n  properties:\n    mode:\n      const: strict\n  required: [mode]\nthen:\n  required: [token]\nelse:\n  properties:\n    debug:\n      const: true\n",
+  )
+  let cases : Array[(String, Int32)] = [
+    ("{mode: strict, token: x}", 0),
+    ("{mode: strict}", 1),
+    ("{mode: dev, debug: true}", 0),
+    ("{mode: dev, debug: false}", 1),
+    ("{mode: dev}", 0),
+    ("{debug: false}", 1),
+  ]
+  for entry in cases {
+    let (source, expected) = entry
+    assert_eq(
+      @yamlkit.validate_schema(@yaml.loads(source), conditional).length(),
+      expected,
+    )
+  }
+  let dependent = @yaml.loads(
+    "type: object\ndependentRequired:\n  credit_card: [billing_address]\ndependentSchemas:\n  billing_address:\n    required: [zip]\n",
+  )
+  assert_eq(
+    @yamlkit.validate_schema(
+      @yaml.loads("{credit_card: 1, billing_address: x, zip: 12345}"),
+      dependent,
+    ).length(),
+    0,
+  )
+  let missing_card = @yamlkit.validate_schema(
+    @yaml.loads("{credit_card: 1}"),
+    dependent,
+  )
+  assert_eq(missing_card.length(), 1)
+  assert_true(missing_card[0].message.contains("requires property"))
+  let missing_zip = @yamlkit.validate_schema(
+    @yaml.loads("{billing_address: x}"),
+    dependent,
+  )
+  assert_eq(missing_zip.length(), 1)
+  assert_true(missing_zip[0].message.contains("required property 'zip'"))
+  let bounded = @yaml.loads(
+    "type: array\ncontains:\n  type: integer\nminContains: 2\nmaxContains: 3\n",
+  )
+  assert_eq(
+    @yamlkit.validate_schema(@yaml.loads("[1, 2, a]"), bounded).length(),
+    0,
+  )
+  let few = @yamlkit.validate_schema(@yaml.loads("[1, a]"), bounded)
+  assert_eq(few.length(), 1)
+  assert_true(few[0].message.contains("minContains"))
+  let many = @yamlkit.validate_schema(@yaml.loads("[1, 2, 3, 4]"), bounded)
+  assert_eq(many.length(), 1)
+  assert_true(many[0].message.contains("maxContains"))
+  let optional = @yaml.loads(
+    "type: array\ncontains:\n  const: ok\nminContains: 0\n",
+  )
+  assert_eq(@yamlkit.validate_schema(@yaml.loads("[]"), optional).length(), 0)
+  assert_eq(
+    @yamlkit.validate_schema(@yaml.loads("[other]"), optional).length(),
+    0,
+  )
+}
+
+///|
 test "schema: pattern, patternProperties and propertyNames" {
   let schema = @yaml.loads(
     "type: object\npropertyNames:\n  pattern: '^[a-z][a-z0-9-]*$'\npatternProperties:\n  '^x-':\n    type: string\n    pattern: '^[a-z]+$'\n  '^n-':\n    type: integer\nadditionalProperties: false\nproperties:\n  name:\n    type: string\n    format: email\n  site:\n    type: string\n    format: uri\n  day:\n    type: string\n    format: date\n  stamp:\n    type: string\n    format: date-time\n  ip:\n    type: string\n    format: ipv4\n  ip6:\n    type: string\n    format: ipv6\n  host:\n    type: string\n    format: hostname\n  id:\n    type: string\n    format: uuid\n  clock:\n    type: string\n    format: time\n",
