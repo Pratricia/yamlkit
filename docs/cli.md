@@ -67,7 +67,8 @@ comment text and a missing `---`. See [rules.md](rules.md).
 yamlkit fmt [--indent N] [--layout block|flow|auto]
             [--quotes minimal|single|double] [--sort|--no-sort]
             [--config FILE] [--no-config] [--exclude GLOB]...
-            [--check] [--diff|-d] [--list-different|-l] [-w|--write] FILE...
+            [--check] [--diff|-d] [--list-different|-l] [--debug-check]
+            [-w|--write] FILE...
 ```
 
 | Flag | Meaning |
@@ -87,13 +88,18 @@ yamlkit fmt [--indent N] [--layout block|flow|auto]
 | `--check` | print files that would change, exit `1` |
 | `--diff`, `-d` | print a unified diff of each file that would change, exit `1` |
 | `--list-different`, `-l` | print paths that would change, exit `1` |
+| `--debug-check` | re-parse before/after, compare resolved JSON values; if a transformation would change a document, report it and leave the file untouched (exit `2`) |
 | `-w`, `--write` | rewrite files in place |
 
 Without a read-only flag or `-w`, the formatted document goes to stdout.
 `--check`, `--diff` and `--list-different` never write to disk; a file that is
 already formatted produces no output. Formatting is idempotent and keeps
-comments. Explicit flags override values from `yamlkit.yml` (`--no-sort`
-turns off `format.sort: true`). `--indent` must be an integer of at least 1;
+comments. Explicit flags override values from the nearest `yamlkit.yml`
+(`--no-sort` turns off `format.sort: true`). `--debug-check` is a runtime
+safety net modelled on Prettier's flag: source and formatted text are both
+parsed, aliases and merge keys are resolved, and the JSON projections of every
+document must be equal before anything is written or printed. `--indent` must
+be an integer from 1 to 1000;
 `--layout` must be `auto`, `block` or `flow`; `--quotes` must be `minimal`,
 `single` or `double`; other values exit `2`.
 

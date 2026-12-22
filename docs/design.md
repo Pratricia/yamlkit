@@ -297,6 +297,17 @@ what editors show. The GitHub renderer escapes `%`, `\r` and `\n` in messages
 and `:`, `,` in file properties, following the workflow-command escaping
 rules, so a path or message cannot split an annotation.
 
+### Formatting safety check
+
+`fmt --debug-check` compares the resolved JSON projection of each document
+before and after formatting (`format_preserves_value`, in `cli.mbt`). Parsing
+uses `parse_documents` and `resolve_aliases`, so anchors, merge keys and
+multi-document streams are compared the way a reader sees them. If the
+document count or any value differs, the file is reported on stderr, marked
+failed (exit `2`), and neither written nor printed; other files still run. This
+is the runtime counterpart of the conformance property test that formats a
+corpus and compares JSON values, and mirrors Prettier's `--debug-check`.
+
 ### Read-only formatting modes
 
 `fmt --check`, `--diff` and `--list-different` share one path: compute the
@@ -392,7 +403,7 @@ block scalars.
 |---|---|
 | `yamlkit_test.mbt` | every rule, block-scalar exemption, CRLF, paths, all mutations, merge, diff, formatting + idempotency + ordering, comments, multi-document editing, aliases, schema, codegen, renderers, unified diff, format config |
 | `conformance_test.mbt` | semantic preservation and idempotency over a YAML-shape corpus, flow layout with block scalars/comments/commas, comments inside multi-line flow collections, trailing-comment placement, block-scalar line ranges, schema null/Unicode/bound/not/contains corners, schema pattern/format/patternProperties/propertyNames, truthy keys and check-keys, alias-safe array merge de-duping, YAML merge keys, unified-diff missing newline, path escaping, codegen collisions/top-level lists, wildcard edits, JSON control escaping, per-rule config and config errors |
-| `cli_wbtest.mbt` | `run` with real argument arrays: exit codes and the files it writes, including `--document`, multi-document safety, `fmt --diff`/`-l`/`--config`/`--no-config`, per-target config discovery with different configs in one lint/fmt/check run, boolean-flag inline values, `--` end-of-options, bounded numeric options, ignore filtering and `--exclude` on lint/fmt/check, merge keys in get/check, unknown config keys, GitHub annotations and `--list-files` |
+| `cli_wbtest.mbt` | `run` with real argument arrays: exit codes and the files it writes, including `--document`, multi-document safety, `fmt --diff`/`-l`/`--config`/`--no-config`, `fmt --debug-check` semantic guard, per-target config discovery with different configs in one lint/fmt/check run, boolean-flag inline values, `--` end-of-options, bounded numeric options, ignore filtering and `--exclude` on lint/fmt/check, merge keys in get/check, unknown config keys, GitHub annotations and `--list-files` |
 | `ignore_wbtest.mbt` | path normalisation/parent/relative helpers, glob star/double-star/classes, ignore anchoring/directories/negation, config validation and upward discovery, numeric config range checks |
 | `regex_wbtest.mbt` | regex literals/anchors/search, classes and escapes, groups/alternation/quantifiers, invalid pattern rejection and linear behavior on hostile backtracking shapes |
 | `README.mbt.md` | the example in the README actually compiles and passes |

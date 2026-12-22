@@ -758,6 +758,27 @@ test "cli: config discovery is per target in nested projects" {
 }
 
 ///|
+test "cli: fmt --debug-check guards semantic preservation" {
+  assert_true(format_preserves_value("a: 1\n", "---\na: 1\n"))
+  assert_false(format_preserves_value("a: 1\n", "a: 2\n"))
+  assert_false(format_preserves_value("a: [1, 2]\n", "a: [1, 2, 3]\n"))
+  assert_true(
+    format_preserves_value(
+      "base: &b\n  x: 1\nuse:\n  <<: *b\n", "base: &b\n  x: 1\nuse:\n  <<: *b\n",
+    ),
+  )
+  assert_eq(
+    run(["fmt", "--debug-check", "--check", "examples/deployment.yaml"]),
+    0,
+  )
+  let dir = scratch_dir()
+  let path = "\{dir}/debug-check.yaml"
+  write_text(path, "b: 2\na: 1\n")
+  assert_eq(run(["fmt", "-w", "--debug-check", "--sort", path]), 0)
+  assert_eq(read_text(path), "a: 1\nb: 2\n")
+}
+
+///|
 test "cli: YAML merge keys are visible to get and check" {
   let dir = scratch_dir()
   let target = "\{dir}/merge-cli.yaml"

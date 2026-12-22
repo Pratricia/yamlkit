@@ -948,6 +948,27 @@ fn lint_config_from(text : String, opts : Opts) -> LintConfig {
 }
 
 ///|
+/// Whether formatting preserved the semantic value of every document: both
+/// inputs parse, have the same document count, and after alias / merge-key
+/// resolution every document has the same JSON projection.  Used by
+/// `fmt --debug-check` as a runtime guard against a formatter regression.
+fn format_preserves_value(before : String, after : String) -> Bool {
+  let left_docs = parse_documents(before) catch { _ => return false }
+  let right_docs = parse_documents(after) catch { _ => return false }
+  if left_docs.length() != right_docs.length() {
+    return false
+  }
+  for i in 0..<left_docs.length() {
+    let left = resolve_aliases(left_docs[i]).to_json()
+    let right = resolve_aliases(right_docs[i]).to_json()
+    if !left.equal(right) {
+      return false
+    }
+  }
+  true
+}
+
+///|
 /// Build a format style for one file: its config defaults overridden by any
 /// command-line flags.
 fn format_style_for(text : String, opts : Opts) -> @yaml.Style {
@@ -1155,7 +1176,7 @@ fn cmd_fmt(args : Array[String]) -> Int32 {
     ["--indent", "--layout", "--quotes", "--config", "--exclude", "--ignore"],
     [
       "--sort", "--no-sort", "--check", "-d", "--diff", "-l", "--list-different",
-      "--no-config", "-w", "--write", "-h", "--help",
+      "--no-config", "-w", "--write", "--debug-check", "-h", "--help",
     ],
   )
   match opts.problem {
@@ -1164,7 +1185,7 @@ fn cmd_fmt(args : Array[String]) -> Int32 {
   }
   if wants_help(opts) {
     print_out(
-      "Usage: yamlkit fmt [--indent N] [--layout block|flow|auto] [--quotes minimal|single|double] [--sort|--no-sort] [--config FILE] [--no-config] [--exclude GLOB]... [--check] [--diff|-d] [--list-different|-l] [-w|--write] FILE...",
+      "Usage: yamlkit fmt [--indent N] [--layout block|flow|auto] [--quotes minimal|single|double] [--sort|--no-sort] [--config FILE] [--no-config] [--exclude GLOB]... [--check] [--diff|-d] [--list-different|-l] [--debug-check] [-w|--write] FILE...",
     )
     return 0
   }
@@ -1218,6 +1239,7 @@ fn cmd_fmt(args : Array[String]) -> Int32 {
   let diff = opts.has("-d") || opts.has("--diff")
   let list = opts.has("-l") || opts.has("--list-different")
   let write = opts.has("-w") || opts.has("--write")
+  let debug_check = opts.has("--debug-check")
   let report_only = check || diff || list
   let mut changed = false
   let mut failed = false
@@ -1232,7 +1254,17 @@ fn cmd_fmt(args : Array[String]) -> Int32 {
             ""
           }
         }
-        if formatted.length() > 0 || source.length() == 0 {
+        let mut safe = true
+        if debug_check &&
+          (formatted.length() > 0 || source.length() == 0) &&
+          !format_preserves_value(source, formatted) {
+          eprintln(
+            "\{program_name}: \{path}: formatting changed the document value; file left untouched",
+          )
+          failed = true
+          safe = false
+        }
+        if safe && (formatted.length() > 0 || source.length() == 0) {
           if formatted != source {
             changed = true
             if list {

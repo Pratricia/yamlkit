@@ -75,6 +75,10 @@ contains "examples/messy.yaml" yamlkit lint --list-files examples/messy.yaml
 
 # fmt: check, diff, list, config, sort, write, idempotency
 expect 0 yamlkit fmt --check examples/deployment.yaml
+expect 0 yamlkit fmt --debug-check --check examples/deployment.yaml
+printf 'b: 2\na: x\n' > "$tmp/debug-check.yaml"
+expect 0 yamlkit fmt -w --debug-check --sort --quotes double "$tmp/debug-check.yaml"
+grep -qx 'a: "x"' "$tmp/debug-check.yaml" || fail "fmt --debug-check did not format"
 printf 'b: 2\na: x\n' > "$tmp/before.yaml"
 expect 1 yamlkit fmt --diff --sort --quotes double "$tmp/before.yaml"
 contains '--- a/' yamlkit fmt --diff --sort --quotes double "$tmp/before.yaml"
