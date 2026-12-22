@@ -145,6 +145,7 @@ pub(all) struct LintConfig {
   mut empty_lines_max_start : Int32
   mut empty_lines_max_end : Int32
   mut hyphens_max_spaces : Int32
+  mut truthy_check_keys : Bool
 }
 pub fn LintConfig::keep(Self, Severity) -> Unit
 pub fn LintConfig::new() -> Self

@@ -495,3 +495,53 @@ test "conformance: comments inside multi-line flow collections survive" {
   )
   assert_eq(@yamlkit.format_source(seq, style), seq)
 }
+
+///|
+test "lint: truthy checks keys by default and check-keys disables it" {
+  let config = @yamlkit.LintConfig::new()
+  let source = "---\nyes: 1\nflag: yes\n"
+  let (all, _) = @yamlkit.lint_source(config, "t.yaml", source)
+  let mut count = 0
+  for diagnostic in all {
+    if diagnostic.rule == "truthy" {
+      count = count + 1
+    }
+  }
+  assert_eq(count, 2)
+  let relaxed = @yamlkit.config_from_yaml(
+    "rules:\n  truthy:\n    check-keys: false\n",
+  )
+  let (values_only, _) = @yamlkit.lint_source(relaxed, "t.yaml", source)
+  count = 0
+  for diagnostic in values_only {
+    if diagnostic.rule == "truthy" {
+      count = count + 1
+    }
+  }
+  assert_eq(count, 1)
+  assert_true(
+    @yamlkit.config_error("rules:\n  truthy:\n    check-keys: false\n") is None,
+  )
+  assert_true(
+    @yamlkit.config_error("rules:\n  truthy:\n    check-keys: maybe\n")
+    is Some(_),
+  )
+}
+
+///|
+test "schema: exclusive bounds, multipleOf, not and contains" {
+  let schema = @yaml.loads(
+    "type: object\nproperties:\n  port:\n    type: integer\n    exclusiveMinimum: 0\n    exclusiveMaximum: 65536\n    multipleOf: 2\n  name:\n    type: string\n    not:\n      const: forbidden\n  tags:\n    type: array\n    contains:\n      const: ok\n",
+  )
+  let good = @yaml.loads("port: 8080\nname: allowed\ntags: [a, ok, b]\n")
+  assert_eq(@yamlkit.validate_schema(good, schema).length(), 0)
+  let bad = @yaml.loads("port: 3\nname: forbidden\ntags: [a, b]\n")
+  let issues = @yamlkit.validate_schema(bad, schema)
+  assert_eq(issues.length(), 3)
+  let upper = @yaml.loads("port: 65536\nname: ok\ntags: [ok]\n")
+  let more = @yamlkit.validate_schema(upper, schema)
+  assert_eq(more.length(), 1)
+  assert_true(more[0].message.contains("exclusiveMaximum"))
+  let lower = @yaml.loads("port: 0\nname: ok\ntags: [ok]\n")
+  assert_eq(@yamlkit.validate_schema(lower, schema).length(), 1)
+}

@@ -132,7 +132,9 @@ What `yamlkit` adopted from this round:
   The 0.1.12 follow-up quotes newly created unsafe keys and preserves document
   comments, anchors and markers when `set` replaces the root document. 0.1.13
   collects comments inside multi-line flow collections so the formatter no
-  longer drops them.
+  longer drops them. 0.1.14 brings `truthy` closer to yamllint by checking
+  keys by default (with a `check-keys` option) and adds `exclusiveMinimum`,
+  `exclusiveMaximum`, `multipleOf`, `not` and `contains` to `check`.
 - **Configuration, testing and CI hygiene** (yamllint + yamlfmt + Prettier):
   `SECURITY.md` states the threat model; `docs/testing.md` maps the test
   groups to the mature projects; CI uses `permissions: contents: read`,

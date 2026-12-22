@@ -147,6 +147,9 @@ in some formats; turn it on for configuration trees.
 A plain scalar such as `yes`, `no`, `on` or `off` is a boolean in YAML 1.1 and
 a string in YAML 1.2 — and, worse, `y`, `Y`, `n`, `N` are booleans in some
 1.1 parsers. A configuration file that means the string `"no"` must quote it.
+Keys are checked too (as in yamllint), so `yes: 1` is reported; set
+`rules: { truthy: { check-keys: false } }` to skip keys such as GitHub Actions
+`on:`.
 
 ```yaml
 # bad: parsed as false by many tools

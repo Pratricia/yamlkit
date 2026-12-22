@@ -201,10 +201,10 @@ yamlkit check --schema <schema.yaml> [--format text|json] <file...>
 Validates documents against a JSON Schema subset: `type`, `enum`, `const`,
 `required`, `properties`, `additionalProperties`, `minProperties`,
 `maxProperties`, `items`, `uniqueItems`, `minimum`, `maximum`, `minLength`,
-`maxLength`, `minItems`, `maxItems`, `nullable`, `allOf`, `anyOf`, `oneOf`
-and local `$ref` (`#/$defs/...`, `#/definitions/...`, `#`). Remote references
-are not fetched. Findings are printed as `file: $path: message`; exit `1` if
-any. `--format json` prints an array of `{"file","path","message"}` objects.
+`maxLength`, `minItems`, `maxItems`, `exclusiveMinimum`, `exclusiveMaximum`,
+`multipleOf`, `not`, `contains`, `nullable`, `allOf`, `anyOf`, `oneOf` and
+local `$ref` (`#/$defs/...`, `#/definitions/...`, `#`). Remote references are
+not fetched. Findings are printed as `file: $path: message`; exit `1` if any. `--format json` prints an array of `{"file","path","message"}` objects.
 
 Every document in a stream is validated. With more than one, the line reads
 `file: document[i]: $path: message`.
@@ -265,6 +265,8 @@ rules:
     max-start: 1
   hyphens:
     max-spaces-after: 2
+  truthy:
+    check-keys: true
 format:
   indent: 2
   layout: auto
@@ -275,7 +277,9 @@ format:
 Under `rules`, a value is a severity (`off`, `info`, `warning`, `error`) or an
 object with `level` plus the rule's options: `line-length` takes a positive
 integer `max`; `empty-lines` takes non-negative integers `max`, `max-start`,
-`max-end`; `hyphens` takes non-negative integer `max-spaces-after`. `true`
+`max-end`; `hyphens` takes non-negative integer `max-spaces-after`; `truthy`
+takes boolean `check-keys` (default `true`, set `false` to skip keys like
+GitHub Actions `on:`). `true`
 keeps the default and `false` silences the rule. Unknown rule names are
 ignored, so a config written for a newer release still works. Under `format`,
 the keys match the `fmt` flags: `indent` (positive integer), `layout`

@@ -238,8 +238,14 @@ resolves to exactly one value or nothing; `get` exits `1` for nothing.
 `minLength`/`maxLength` count Unicode code points, not UTF-16 code units, so
 an emoji is one character. `enum` checks null like any other value: null
 matches only when `null` is in the allowed list (or `nullable: true` is set).
+`exclusiveMinimum`/`exclusiveMaximum` are strict numeric bounds, `multipleOf`
+accepts a small floating-point tolerance around integers, `not` inverts a
+subschema and `contains` requires at least one matching array item.
 Diagnostic JSON/SARIF escaping covers every U+0000–U+001F character, not only
 newline, carriage return and tab.
+
+`truthy` checks both keys and values by default; `truthy.check-keys: false`
+restores the old value-only behavior for files that use unquoted `on:` keys.
 
 ### Diagnostics
 
@@ -302,7 +308,7 @@ block scalars.
 | Group | What it pins down |
 |---|---|
 | `yamlkit_test.mbt` | every rule, block-scalar exemption, CRLF, paths, all mutations, merge, diff, formatting + idempotency + ordering, comments, multi-document editing, aliases, schema, codegen, renderers, unified diff, format config |
-| `conformance_test.mbt` | semantic preservation and idempotency over a YAML-shape corpus, flow layout with block scalars/comments/commas, comments inside multi-line flow collections, trailing-comment placement, block-scalar line ranges, schema null/Unicode length corners, unified-diff missing newline, path escaping, codegen collisions/top-level lists, wildcard edits, JSON control escaping, per-rule config and config errors |
+| `conformance_test.mbt` | semantic preservation and idempotency over a YAML-shape corpus, flow layout with block scalars/comments/commas, comments inside multi-line flow collections, trailing-comment placement, block-scalar line ranges, schema null/Unicode/bound/not/contains corners, truthy keys and check-keys, unified-diff missing newline, path escaping, codegen collisions/top-level lists, wildcard edits, JSON control escaping, per-rule config and config errors |
 | `cli_wbtest.mbt` | `run` with real argument arrays: exit codes and the files it writes, including `--document`, multi-document safety, `fmt --diff`/`-l`/`--config`/`--no-config`, invalid config, GitHub annotations and `--list-files` |
 | `README.mbt.md` | the example in the README actually compiles and passes |
 | `scripts/smoke.sh` | the same commands against a real binary, in a shell, including symlink refusal |

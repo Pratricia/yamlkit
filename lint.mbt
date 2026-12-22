@@ -62,6 +62,7 @@ pub(all) struct LintConfig {
   mut empty_lines_max_start : Int32
   mut empty_lines_max_end : Int32
   mut hyphens_max_spaces : Int32
+  mut truthy_check_keys : Bool
 }
 
 ///|
@@ -78,6 +79,7 @@ pub fn LintConfig::new() -> LintConfig {
     empty_lines_max_start: 0,
     empty_lines_max_end: 0,
     hyphens_max_spaces: 1,
+    truthy_check_keys: true,
   }
 }
 
@@ -341,6 +343,16 @@ impl @yamlc.MarkedEventReceiver for Linter with fn on_event(self, event, marker)
         self.stack[depth - 1].last_key = value
         self.stack[depth - 1].has_last_key = true
         self.stack[depth - 1].expecting_key = false
+        if self.config.truthy_check_keys &&
+          style_is_plain(style) &&
+          is_truthy_word(value) {
+          self.add(
+            "truthy",
+            line,
+            column,
+            "plain key '\{value}' is a boolean in YAML 1.1 and a string in 1.2; quote it to be unambiguous",
+          )
+        }
       } else {
         if in_map {
           self.stack[depth - 1].expecting_key = true

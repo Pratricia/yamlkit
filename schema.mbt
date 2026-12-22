@@ -254,6 +254,16 @@ fn validate_at(
     Some(t) => validate_type(value, t, path, issues)
     None => ()
   }
+  match rules.get("not") {
+    Some(sub) => {
+      let probe : Array[SchemaIssue] = []
+      validate_at(value, sub, root, path, probe, depth + 1)
+      if probe.length() == 0 {
+        issue(issues, path, "value must not match schema in not")
+      }
+    }
+    _ => ()
+  }
   match rules.get("enum") {
     Some(@json.Json::Array(options)) => {
       let mut found = false
@@ -282,6 +292,42 @@ fn validate_at(
         Some(@json.Json::Number(max, ..)) =>
           if d > max {
             issue(issues, path, "\{d} is greater than the maximum \{max}")
+          }
+        _ => ()
+      }
+      match rules.get("exclusiveMinimum") {
+        Some(@json.Json::Number(min, ..)) =>
+          if d <= min {
+            issue(
+              issues,
+              path,
+              "\{d} must be greater than the exclusiveMinimum \{min}",
+            )
+          }
+        _ => ()
+      }
+      match rules.get("exclusiveMaximum") {
+        Some(@json.Json::Number(max, ..)) =>
+          if d >= max {
+            issue(
+              issues,
+              path,
+              "\{d} must be less than the exclusiveMaximum \{max}",
+            )
+          }
+        _ => ()
+      }
+      match rules.get("multipleOf") {
+        Some(@json.Json::Number(step, ..)) =>
+          if step > 0.0 {
+            let quotient = d / step
+            let frac = quotient - quotient.floor()
+            // Exact decimal multiples can land a hair either side of an
+            // integer after binary floating point division; accept a small
+            // tolerance around both 0 and 1.
+            if frac > 0.000000001 && 1.0 - frac > 0.000000001 {
+              issue(issues, path, "\{d} is not a multiple of \{step}")
+            }
           }
         _ => ()
       }
@@ -357,6 +403,23 @@ fn validate_at(
             )
           }
         None => ()
+      }
+      match rules.get("contains") {
+        Some(sub) => {
+          let mut matched = false
+          for item in items {
+            let probe : Array[SchemaIssue] = []
+            validate_at(item, sub, root, path, probe, depth + 1)
+            if probe.length() == 0 {
+              matched = true
+              break
+            }
+          }
+          if !matched {
+            issue(issues, path, "array does not contain a matching item")
+          }
+        }
+        _ => ()
       }
     }
     @json.Json::Object(fields) => {

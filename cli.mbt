@@ -361,6 +361,13 @@ fn apply_rule_config(
           _ => ()
         }
       }
+      if name == "truthy" {
+        match options.get("check-keys") {
+          Some(@json.Json::True) => config.truthy_check_keys = true
+          Some(@json.Json::False) => config.truthy_check_keys = false
+          _ => ()
+        }
+      }
     }
     _ => ()
   }
@@ -504,6 +511,15 @@ pub fn config_error(text : String) -> String? {
                     checked_integer_option(options, "max-spaces-after", name, 0) {
                     Some(message) => return Some(message)
                     None => ()
+                  }
+                } else if name == "truthy" {
+                  match options.get("check-keys") {
+                    None
+                    | Some(@json.Json::Null)
+                    | Some(@json.Json::True)
+                    | Some(@json.Json::False) => ()
+                    Some(_) =>
+                      return Some("rule 'truthy'.check-keys must be a boolean")
                   }
                 }
               }
