@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.1.15 — 2026-12-22
+
+Configuration and YAML read semantics:
+
+- **Config discovery walks up.** `lint`, `fmt` and `check` look for
+  `yamlkit.yml`, `yamlkit.yaml`, `.yamlkit.yml` and `.yamlkit.yaml` in the
+  working directory and each parent up to the filesystem root, nearest first.
+  `--config` still overrides and `--no-config` still disables configuration.
+- **Ignore / exclude patterns.** Top-level `ignore` and `exclude` (newline
+  string or list) and repeatable `--exclude` / `--ignore` flags filter files
+  for `lint`, `fmt` and `check`. Patterns support `*`, `**`, `**/`, `?`,
+  `[a-z]` classes, leading-slash and inner-slash anchoring, trailing-slash
+  directory subtrees, and `!pattern` re-inclusion (last match wins). Config
+  patterns are relative to the config directory, CLI patterns to the working
+  directory. The active config file and the `check --schema` file are skipped
+  as targets.
+- **Stricter configuration validation.** Unknown top-level keys, unknown rule
+  names, unknown rule options, unknown `format` keys and malformed
+  `ignore`/`exclude` entries now fail with exit `2` instead of being ignored.
+- **YAML merge keys resolve for reads.** `resolve_aliases` now applies plain
+  `<<: *anchor` and `<<: [*a, *b]` mappings after expanding aliases; explicit
+  keys win, earlier sequence sources win over later ones, quoted `"<<"` stays
+  a literal key, and a non-mapping value is kept rather than dropped. `get`,
+  `diff`, `check` and `gen` see inherited keys; `fmt` and edits leave `<<` and
+  anchors untouched. `check` now resolves aliases and merge keys through the
+  same tree path as `get`/`diff`/`gen`.
+- 144 tests (up from 135): path/glob/ignore/config-discovery unit tests,
+  merge-key conformance and CLI tests for config ignore, `--exclude`,
+  unknown config keys and merge keys in `get`/`check`; smoke covers upward
+  discovery from a subdirectory, ignore patterns and merge keys.
+
 ## 0.1.14 — 2026-12-22
 
 Production-parity pass on lint and schema validation:

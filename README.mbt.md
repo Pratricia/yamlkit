@@ -13,10 +13,10 @@ a ninth one.
 
 ## Status
 
-- 134 unit/CLI tests and one README doctest, all passing
+- 143 unit/CLI tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
-- published on mooncakes.io as `Pratricia/yamlkit@0.1.14`
+- published on mooncakes.io as `Pratricia/yamlkit@0.1.15`
 
 ## Why another YAML project
 
@@ -244,6 +244,12 @@ Editing keeps what it was not asked to change: comments, anchors, tags and
 same-line trailing comments all come back. A `$` path is not involved; the
 commands rewrite the tree, not the bytes.
 
+When a document is **read** (`get`, `diff`, `check`, `gen`), YAML merge keys
+are applied: `<<: *defaults` and `<<: [*a, *b]` inherit keys, explicit keys
+win over merged ones, and earlier sources in a sequence win over later ones.
+Quoted `"<<"` stays an ordinary key, while `fmt` and edits write `<<` and
+anchors back untouched.
+
 ### Multi-document files
 
 A stream is a normal input, not an edge case. Kubernetes manifests, CI configs
@@ -378,7 +384,9 @@ configures both `lint` and `fmt`:
 max-line-length: 100
 rules:
   key-order: off
-  truthy: error
+  truthy:
+    level: error
+    check-keys: true
   line-length:
     level: warning
     max: 80
@@ -392,21 +400,41 @@ format:
   layout: auto
   quotes: minimal
   sort: true
+ignore: |
+  vendor/
+  **/generated.yaml
+  !vendor/keep.yaml
 ```
 
-`lint` and `fmt` read `yamlkit.yml` from the working directory automatically
-when it exists; `--config FILE` selects another file and `--no-config` ignores
-configuration entirely. A rule is set to `off`, `info`, `warning` or `error`,
-or to an object with `level` plus options (`line-length.max`,
-`empty-lines.max/max-start/max-end`, `hyphens.max-spaces-after`,
-`truthy.check-keys`, default true). `true`
-leaves the default and `false` silences it. `format` keys mirror the `fmt`
-flags (`indent`, `layout`, `quotes`, `sort`), and command-line flags override
-the file — `--no-sort` turns off `format.sort: true` for one run. A config
-that is not valid YAML, has a wrong type, an unknown severity name, an
-out-of-range option, an invalid `layout`/`quotes` or `indent` below 1 exits
-`2` and names the field instead of silently running with defaults. Unknown
-rule names are still ignored so a config written for a newer release works.
+`lint`, `fmt` and `check` look for `yamlkit.yml` (or `yamlkit.yaml`,
+`.yamlkit.yml`, `.yamlkit.yaml`) in the working directory and then in each
+parent directory up to the filesystem root. `--config FILE` selects another
+file and `--no-config` ignores configuration entirely; a discovered config file
+is never linted or reformatted as a target, and the `--schema` file is not
+validated as data by `check`.
+
+A rule is set to `off`, `info`, `warning` or `error`, or to an object with
+`level` plus options (`line-length.max`, `empty-lines.max/max-start/max-end`,
+`hyphens.max-spaces-after`, `truthy.check-keys`, default true). `true` leaves
+the default and `false` silences it. `format` keys mirror the `fmt` flags
+(`indent`, `layout`, `quotes`, `sort`), and command-line flags override the
+file — `--no-sort` turns off `format.sort: true` for one run.
+
+Top-level `ignore` and `exclude` (each a newline-separated string or a list)
+hold glob patterns relative to the config file's directory: `*` stays
+inside a segment, `**` crosses directories, `**/` matches zero or more leading
+directories, `?` is one character, `[a-z]` is a class, a trailing `/` matches
+directories (their whole subtree), a leading `/` or inner `/` anchors the
+pattern, and `!pattern` re-includes a path matched earlier. `--exclude GLOB`
+(and its alias `--ignore GLOB`) can be repeated on `lint`, `fmt` and `check`;
+CLI patterns are relative to the working directory and are applied after the
+config patterns.
+
+A config that is not valid YAML, has an unknown top-level key, an unknown
+rule, an unknown rule option or `format` key, a wrong type, an unknown
+severity name, an out-of-range option, an invalid `layout`/`quotes`, an
+`indent` below 1, or a malformed `ignore`/`exclude` exits `2` and names the
+field instead of silently running with defaults.
 
 ## In CI
 
@@ -513,6 +541,9 @@ threat model and its limits.
 - Schema support is the subset listed above, not the full JSON Schema.
 - `gen` generates one struct per mapping shape and does not merge shapes seen
   in different branches of a sequence.
+- Config auto-discovery starts from the working directory, not from each
+  target file; a directory passed from elsewhere needs `--config` or its own
+  run from inside that directory.
 - `lint` cannot see problems that need type knowledge (`port: "not a number"`),
   which is what `check --schema` is for.
 - `fmt` leaves documents without `---` alone; `lint --fix` is what adds one.
@@ -538,12 +569,14 @@ yamlkit/
   comment.mbt        reattaches standalone comments to their nodes
   order.mbt          lexicographic string order
   path.mbt           path grammar
-  node_ops.mbt       get/set/unset/merge/diff/stats, alias resolution
+  node_ops.mbt       get/set/unset/merge/diff/stats, alias and merge-key resolution
+  ignore.mbt         path normalisation, glob matching, ignore rules, config discovery
   stream.mbt         parse/emit/replace documents in a stream
   schema.mbt         JSON Schema subset
   gen.mbt            MoonBit type generation
   yamlkit_test.mbt   library tests
   conformance_test.mbt  spec-shaped properties: semantic preservation, limits
+  ignore_wbtest.mbt  path/glob/ignore-rule and config-discovery unit tests
   cli_wbtest.mbt     CLI tests: exit codes and files written
   cmd/yamlkit/       the executable
   examples/          inputs used by the docs and the CI smoke test
@@ -578,8 +611,8 @@ generation (including colliding names and top-level sequences), unified diff
 (context, insertion, deletion, missing final newline), format configuration,
 CLI/config validation, dangling-alias guards, sequence-index bounds, quoted
 keys in `key-order`, quoting of newly created keys, root-metadata preservation,
-comments inside multi-line flow collections, GitHub annotations and the
-renderers.
+comments inside multi-line flow collections, YAML merge keys, ignore/exclude
+globs and upward config discovery, GitHub annotations and the renderers.
 `conformance_test.mbt` adds property-style checks over a YAML-shape corpus:
 formatting preserves the JSON value, formatting is idempotent across
 profiles, control characters are reported, alias bombs and deep alias chains
@@ -659,11 +692,12 @@ a toolkit, which is the split those projects chose not to make.
 ### Scope
 
 In: 18 lint rules with text/JSON/SARIF/GitHub output, per-rule options
-(`line-length`, `empty-lines`, `hyphens`), strict config validation,
-`--list-files`, `--no-config` and `--fix`; formatting with
-indent/layout/quoting/key-sort profiles plus `--check`, `--diff` and
+(`line-length`, `empty-lines`, `hyphens`, `truthy`), strict config validation,
+`--list-files`, `--no-config`, `--fix` and ignore/exclude globs; formatting
+with indent/layout/quoting/key-sort profiles plus `--check`, `--diff` and
 `--list-different` read-only modes; shared `yamlkit.yml` configuration with
-auto-discovery and CLI override; a comment reattachment pass so standalone
+upward auto-discovery and CLI override; YAML merge-key resolution for reads;
+a comment reattachment pass so standalone
 comments survive rewrites and move with sorted keys; path-based get, set,
 unset with wildcards and `--document`; whole-stream editing that never drops a
 document; deep merge; structural diff (text and JSON, by document); schema
@@ -671,16 +705,18 @@ check over a practical JSON Schema subset; MoonBit code generation; shape
 statistics; bounded alias expansion, symlink-safe writes, a security policy,
 property-based conformance tests and CI on three operating systems.
 
-Out: a new YAML parser, a language server, full JSON Schema, YAML 1.1-only
-features.
+Out: a new YAML parser, a language server, full JSON Schema, a general YAML
+1.1 schema (merge keys `<<` are resolved when values are read; other
+1.1-only coercions are not).
 
 ### Verification
 
-- `moon check --deny-warn`, `moon fmt` clean; 134 tests plus a README doctest, 135 in total.
+- `moon check --deny-warn`, `moon fmt` clean; 143 tests plus a README doctest, 144 in total.
 - `examples/` are exercised by the CI smoke test: lint, `--fix`, format
   idempotency, get/set/merge/diff/check/gen; the smoke script also checks
   symlink refusal, control characters, per-rule config, invalid config and
-  invalid option values, flow layout with block scalars, and BOM fixing.
+  invalid option values, flow layout with block scalars, merge keys, upward
+  config discovery with ignore patterns, and BOM fixing.
 - CI runs on Linux, macOS and Windows, plus a native binary job, with
   read-only token permissions and SHA-pinned actions.
 - Every feature above is reachable from the CLI shown in this README.
@@ -700,7 +736,7 @@ published APIs, with licences recorded below.
 |---|---|
 | 01 MoonBit-first | every line of implementation is MoonBit; no wrappers around another language's binary |
 | 02 public repo, steady commits | <https://github.com/Pratricia/yamlkit> |
-| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 135 tests, CI |
+| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 144 tests, CI |
 | 04 substantial addition | new published toolkit; the three existing YAML CLIs convert, demo or check one domain (table above) |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
 | 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md`, `docs/comparison.md`, `docs/testing.md`, `SECURITY.md` and `#proposal` above |

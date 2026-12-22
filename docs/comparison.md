@@ -134,7 +134,11 @@ What `yamlkit` adopted from this round:
   collects comments inside multi-line flow collections so the formatter no
   longer drops them. 0.1.14 brings `truthy` closer to yamllint by checking
   keys by default (with a `check-keys` option) and adds `exclusiveMinimum`,
-  `exclusiveMaximum`, `multipleOf`, `not` and `contains` to `check`.
+  `exclusiveMaximum`, `multipleOf`, `not` and `contains` to `check`. 0.1.15
+  adds ignore/exclude globs and upward config discovery (yamllint/yamlfmt/
+  Prettier parity), stricter config validation (unknown keys, rules and
+  options are errors), and YAML merge-key resolution for `get`, `diff`,
+  `check` and `gen`.
 - **Configuration, testing and CI hygiene** (yamllint + yamlfmt + Prettier):
   `SECURITY.md` states the threat model; `docs/testing.md` maps the test
   groups to the mature projects; CI uses `permissions: contents: read`,
@@ -159,11 +163,8 @@ Not applicable or not copied:
 
 ## Next steps if the project continues
 
-- `--exclude` patterns and `.gitignore`-style excludes for directory walks
-  (yamlfmt and yamllint both have them).
-- Upward config discovery (yamllint, yamlfmt and Prettier search parent
-  directories; `yamlkit` currently reads `yamlkit.yml` in the working
-  directory or an explicit `--config`).
+- Per-file config lookup for monorepos: discovery currently starts at the
+  working directory, so one invocation uses one config for all targets.
 - A `fmt --debug-check`-style flag that re-parses formatted output and
   compares semantic values (Prettier has the flag; the property is already
   asserted in `conformance_test.mbt`).

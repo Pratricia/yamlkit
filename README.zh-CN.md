@@ -20,10 +20,10 @@ yamlkit 不写第 9 个解析器，而是构建在 `moonbitstack/moonyaml` 的 N
 
 ## 状态
 
-- 135 个测试（134 个单元/CLI/一致性测试 + 1 个 README doctest），全部通过
+- 144 个测试（143 个单元/CLI/一致性测试 + 1 个 README doctest），全部通过
 - `moon check --deny-warn`、`moon fmt` 干净
 - GitHub Actions：Linux / macOS / Windows + native 二进制安装运行
-- mooncakes.io：`Pratricia/yamlkit@0.1.14`
+- mooncakes.io：`Pratricia/yamlkit@0.1.15`
 
 ## 安装
 
@@ -47,12 +47,12 @@ moonrun _build/wasm/debug/build/cmd/yamlkit/yamlkit.wasm -- --help
 
 | 命令 | 作用 |
 |---|---|
-| `lint` | 18 条规则 + 严重级别 + 按规则选项的 `yamlkit.yml`（配置错误报错退出 2）；text/JSON/SARIF/GitHub；`--list-files`；`--fix` 安全修复；`--no-config` |
-| `fmt` | 缩进/布局/引号/键排序，保留注释，幂等；`--layout flow` 对多行标量/嵌套注释安全退回块格式；`--check` / `--diff` / `-l` 只读检查；非法参数/配置退出 2 |
-| `get` / `set` / `unset` | 路径读写：key、`[n]`、引号 key、`*` 通配、`$`；`--document N` 选择多文档 |
+| `lint` | 18 条规则 + 严重级别 + 按规则选项的 `yamlkit.yml`（向上自动发现、严格校验，配置错误/未知键/未知规则退出 2）；text/JSON/SARIF/GitHub；`--list-files`；`--fix` 安全修复；`--exclude`/`--ignore` 与配置 `ignore` 过滤；`--no-config` |
+| `fmt` | 缩进/布局/引号/键排序，保留注释，幂等；`--layout flow` 对多行标量/嵌套注释安全退回块格式；`--check` / `--diff` / `-l` 只读检查；配置与 `--exclude` 过滤；非法参数/配置退出 2 |
+| `get` / `set` / `unset` | 路径读写：key、`[n]`、引号 key、`*` 通配、`$`；`--document N` 选择多文档；读取路径时解析锚点别名与 YAML 合并键 `<<` |
 | `merge` | 深合并；数组可 `--append-arrays` |
-| `diff` | 结构化差异，text / JSON；多文档按位置比较 |
-| `check` | JSON Schema 子集校验（含 `$ref`、`allOf`/`anyOf`/`oneOf`、`not`/`contains`、`exclusiveMinimum/Maximum`、`multipleOf`、`uniqueItems` 等）；`--format json` |
+| `diff` | 结构化差异，text / JSON；多文档按位置比较；别名与合并键按读取语义展开 |
+| `check` | JSON Schema 子集校验（含 `$ref`、`allOf`/`anyOf`/`oneOf`、`not`/`contains`、`exclusiveMinimum/Maximum`、`multipleOf`、`uniqueItems` 等）；校验前解析别名与合并键；支持配置忽略过滤；`--format json` |
 | `gen` | 从样例推断 MoonBit struct（带 `@json.ToJson/FromJson`） |
 | `info` | 文档数、节点数、映射/序列/标量、最大深度；`--format json` |
 | `rules` / `version` | 规则列表 / 版本 |
@@ -99,8 +99,8 @@ moon run cmd/yamlkit --target wasm -- gen --name Deploy examples/deployment.yaml
 | 标准 | 证据 |
 |---|---|
 | MoonBit 为主 | 全部实现为 MoonBit |
-| 仓库公开、提交可追踪 | 公开仓库，持续提交，`v0.1.0` … `v0.1.14` |
-| 可运行 | README、`examples/`、`scripts/smoke.sh`、135 个测试、三系统 CI |
+| 仓库公开、提交可追踪 | 公开仓库，持续提交，`v0.1.0` … `v0.1.15` |
+| 可运行 | README、`examples/`、`scripts/smoke.sh`、144 个测试、三系统 CI |
 | 工作有效 | 新项目，非重复/拆分；同类项目对照见英文 README |
 | 开源合规 | Apache-2.0；依赖许可证见 [THIRD_PARTY.md](THIRD_PARTY.md) |
 | AI 可解释 | README `#proposal` 的 AI disclosure；`docs/design.md` 说明分层、契约与边界 |
