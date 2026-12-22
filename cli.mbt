@@ -800,43 +800,77 @@ fn current_cwd() -> String {
 }
 
 ///|
-/// The config file a command should read: `--config FILE` when given, else
-/// the nearest `yamlkit.yml` (or `.yaml` / dot-prefixed variant) walking up
-/// from the working directory.  `--no-config` disables discovery entirely.
-fn config_path(opts : Opts) -> String? {
+/// The loaded configuration text plus the path it came from (`None` when no
+/// config file was found, which is valid and means defaults) and its ignore
+/// patterns.
+priv struct ConfigText {
+  path : String?
+  text : String
+  ignore_patterns : Array[String]
+}
+
+///|
+/// Cache of loaded config files keyed by absolute path, so a monorepo with
+/// one config per package reads each file once per run.
+priv struct ConfigCache {
+  texts : Map[String, ConfigText]
+}
+
+///|
+/// Which config applies to one target file: `--config FILE` when given,
+/// otherwise the nearest `yamlkit.yml` (or `.yaml` / dot-prefixed variant)
+/// walking up from the file's directory.  `--no-config` disables discovery.
+fn config_for_target(opts : Opts, file : String) -> String? {
   if opts.has("--no-config") {
     None
   } else if opts.has("--config") {
     Some(opts.get("--config"))
   } else {
-    discover_config_from(current_cwd())
+    let cwd = current_cwd()
+    let abs = absolute_path(file, cwd)
+    let start = match parent_dir(abs) {
+      Some(dir) => dir
+      None => cwd
+    }
+    discover_config_from(start)
   }
 }
 
 ///|
-/// The loaded configuration text plus the path it came from (`None` when no
-/// config file was found, which is valid and means defaults).
-priv struct ConfigText {
-  path : String?
-  text : String
-}
-
-///|
-fn read_config(opts : Opts) -> ConfigText? {
-  match config_path(opts) {
-    Some(path) =>
-      match read_source(path) {
-        Some(text) =>
-          match config_error(text) {
-            Some(message) => {
-              eprintln("\{program_name}: \{path}: \{message}")
-              None
-            }
-            None => Some({ path: Some(path), text, })
+fn resolve_config_text(
+  opts : Opts,
+  file : String,
+  cache : ConfigCache,
+) -> ConfigText? {
+  match config_for_target(opts, file) {
+    None => Some({ path: None, text: "", ignore_patterns: [], })
+    Some(path) => {
+      let cwd = current_cwd()
+      let key = absolute_path(path, cwd)
+      match cache.texts.get(key) {
+        Some(data) => Some(data)
+        None =>
+          match read_source(path) {
+            Some(text) =>
+              match config_error(text) {
+                Some(message) => {
+                  eprintln("\{program_name}: \{path}: \{message}")
+                  None
+                }
+                None => {
+                  let data : ConfigText = {
+                    path: Some(path),
+                    text,
+                    ignore_patterns: ignore_patterns_from_yaml(text),
+                  }
+                  cache.texts[key] = data
+                  Some(data)
+                }
+              }
+            None => None
           }
-        None => None
       }
-    None => Some({ path: None, text: "", })
+    }
   }
 }
 
@@ -855,55 +889,94 @@ fn cli_ignore_patterns(opts : Opts) -> Array[String] {
 }
 
 ///|
-/// Drop files matched by config `ignore` / `exclude` patterns or by
-/// `--exclude` / `--ignore`.  Config patterns are relative to the directory
-/// holding the config file; command-line patterns are relative to the working
-/// directory.  Config patterns are applied first, so a CLI `!pattern` can
-/// re-include a file the config ignored.
-fn filter_ignored(
-  files : Array[String],
-  config_patterns : Array[String],
+/// Whether one target file is skipped: it is the active config file, it
+/// matches a config `ignore` / `exclude` pattern (relative to the config
+/// file's directory), or it matches a CLI `--exclude` / `--ignore` pattern
+/// (relative to the working directory).  Config patterns run first, so a CLI
+/// `!pattern` can re-include a config-ignored file.
+fn is_file_ignored(
+  file : String,
   config_file : String?,
+  config_patterns : Array[String],
   cli_patterns : Array[String],
-) -> Array[String] {
+) -> Bool {
   let cwd = current_cwd()
-  let config_abs : String? = match config_file {
-    Some(path) => Some(absolute_path(path, cwd))
-    None => None
+  let abs = absolute_path(file, cwd)
+  // The project's own `yamlkit.yml` is configuration, not a target: walking
+  // a directory should not lint or reformat the tool's config file.
+  match config_file {
+    Some(path) => if abs == absolute_path(path, cwd) { return true }
+    None => ()
   }
-  let config_base = match config_abs {
+  if config_patterns.length() == 0 && cli_patterns.length() == 0 {
+    return false
+  }
+  let config_base = match config_file {
     Some(path) =>
-      match parent_dir(path) {
+      match parent_dir(absolute_path(path, cwd)) {
         Some(dir) => dir
         None => cwd
       }
     None => cwd
   }
-  let kept : Array[String] = []
-  for file in files {
-    let abs = absolute_path(file, cwd)
-    // The project's own `yamlkit.yml` is configuration, not a target: walking
-    // a directory should not lint or reformat the tool's config file.
-    let is_config = match config_abs {
-      Some(path) => abs == path
-      None => false
-    }
-    if is_config {
-      continue
-    }
-    if config_patterns.length() == 0 && cli_patterns.length() == 0 {
-      kept.push(file)
-      continue
-    }
-    let rel_config = relative_to(config_base, abs)
-    let rel_cwd = relative_to(cwd, abs)
-    let mut ignored = is_ignored(rel_config, config_patterns)
-    ignored = apply_ignore_patterns(ignored, rel_cwd, cli_patterns)
-    if !ignored {
-      kept.push(file)
-    }
+  let rel_config = relative_to(config_base, abs)
+  let rel_cwd = relative_to(cwd, abs)
+  let mut ignored = is_ignored(rel_config, config_patterns)
+  ignored = apply_ignore_patterns(ignored, rel_cwd, cli_patterns)
+  ignored
+}
+
+///|
+/// Build a lint config for one file and apply the CLI severity filters.
+fn lint_config_from(text : String, opts : Opts) -> LintConfig {
+  let config = config_from_yaml(text)
+  if opts.has("-q") || opts.has("--quiet") {
+    config.keep(Error)
   }
-  kept
+  if opts.has("--strict") {
+    config.keep(Info)
+  }
+  let threshold = if opts.has("--min-severity") {
+    opts.get("--min-severity")
+  } else {
+    opts.get("--max-severity")
+  }
+  if threshold.length() > 0 {
+    config.keep(Severity::from_string(threshold))
+  }
+  config
+}
+
+///|
+/// Build a format style for one file: its config defaults overridden by any
+/// command-line flags.
+fn format_style_for(text : String, opts : Opts) -> @yaml.Style {
+  let configured = format_options_from_yaml(text)
+  let (indent, _) = checked_int_option(
+    opts,
+    "--indent",
+    configured.indent,
+    1,
+    1000,
+  )
+  let layout = if opts.has("--layout") {
+    opts.get("--layout")
+  } else {
+    configured.layout
+  }
+  let quotes = if opts.has("--quotes") {
+    opts.get("--quotes")
+  } else {
+    configured.quotes
+  }
+  let sort = if opts.has("--no-sort") {
+    false
+  } else if opts.has("--sort") {
+    true
+  } else {
+    configured.sort
+  }
+  style_from_options(indent, layout, quotes, sort)
 }
 
 ///|
@@ -988,19 +1061,34 @@ fn cmd_lint(args : Array[String]) -> Int32 {
   if expanded.length() == 0 {
     return fails("lint", "no YAML files found")
   }
-  let data = match read_config(opts) {
-    Some(data) => data
-    None => return 2
+  let cache : ConfigCache = { texts: Map([]), }
+  let cli_patterns = cli_ignore_patterns(opts)
+  let lint_cache : Map[String, LintConfig] = Map([])
+  let selected : Array[(String, LintConfig)] = []
+  for path in expanded {
+    let data = match resolve_config_text(opts, path, cache) {
+      Some(data) => data
+      None => return 2
+    }
+    if !is_file_ignored(path, data.path, data.ignore_patterns, cli_patterns) {
+      let key = match data.path {
+        Some(path) => path
+        None => ""
+      }
+      let config = match lint_cache.get(key) {
+        Some(config) => config
+        None => {
+          let built = lint_config_from(data.text, opts)
+          lint_cache[key] = built
+          built
+        }
+      }
+      selected.push((path, config))
+    }
   }
-  let config = config_from_yaml(data.text)
-  let files = filter_ignored(
-    expanded,
-    config.ignore_patterns,
-    data.path,
-    cli_ignore_patterns(opts),
-  )
   if opts.has("--list-files") {
-    for path in files {
+    for item in selected {
+      let (path, _) = item
       if !@fs.path_exists(path) {
         eprintln("\{program_name}: \{path}: no such file")
         return 2
@@ -1009,24 +1097,11 @@ fn cmd_lint(args : Array[String]) -> Int32 {
     }
     return 0
   }
-  if opts.has("-q") || opts.has("--quiet") {
-    config.keep(Error)
-  }
-  if opts.has("--strict") {
-    config.keep(Info)
-  }
-  let threshold = if opts.has("--min-severity") {
-    opts.get("--min-severity")
-  } else {
-    opts.get("--max-severity")
-  }
-  if threshold.length() > 0 {
-    config.keep(Severity::from_string(threshold))
-  }
   let output = if opts.has("--format") { opts.get("--format") } else { "text" }
   let fix = opts.has("--fix")
   let all : Array[Diagnostic] = []
-  for path in files {
+  for item in selected {
+    let (path, config) = item
     match read_source(path) {
       Some(source) =>
         if fix {
@@ -1102,6 +1177,11 @@ fn cmd_fmt(args : Array[String]) -> Int32 {
     Some(message) => return fails("fmt", message)
     None => ()
   }
+  let (_, indent_error) = checked_int_option(opts, "--indent", 1, 1, 1000)
+  match indent_error {
+    Some(message) => return fails("fmt", message)
+    None => ()
+  }
   if opts.positional.length() == 0 {
     return fails("fmt", "no files given")
   }
@@ -1109,47 +1189,31 @@ fn cmd_fmt(args : Array[String]) -> Int32 {
   if expanded.length() == 0 {
     return fails("fmt", "no YAML files found")
   }
-  let data = match read_config(opts) {
-    Some(data) => data
-    None => return 2
+  let cache : ConfigCache = { texts: Map([]), }
+  let cli_patterns = cli_ignore_patterns(opts)
+  let style_cache : Map[String, @yaml.Style] = Map([])
+  let selected : Array[(String, @yaml.Style)] = []
+  for path in expanded {
+    let data = match resolve_config_text(opts, path, cache) {
+      Some(data) => data
+      None => return 2
+    }
+    if !is_file_ignored(path, data.path, data.ignore_patterns, cli_patterns) {
+      let key = match data.path {
+        Some(path) => path
+        None => ""
+      }
+      let style = match style_cache.get(key) {
+        Some(style) => style
+        None => {
+          let built = format_style_for(data.text, opts)
+          style_cache[key] = built
+          built
+        }
+      }
+      selected.push((path, style))
+    }
   }
-  let configured = format_options_from_yaml(data.text)
-  let config_patterns = ignore_patterns_from_yaml(data.text)
-  let files = filter_ignored(
-    expanded,
-    config_patterns,
-    data.path,
-    cli_ignore_patterns(opts),
-  )
-  let (indent, indent_error) = checked_int_option(
-    opts,
-    "--indent",
-    configured.indent,
-    1,
-    1000,
-  )
-  match indent_error {
-    Some(message) => return fails("fmt", message)
-    None => ()
-  }
-  let layout = if opts.has("--layout") {
-    opts.get("--layout")
-  } else {
-    configured.layout
-  }
-  let quotes = if opts.has("--quotes") {
-    opts.get("--quotes")
-  } else {
-    configured.quotes
-  }
-  let sort = if opts.has("--no-sort") {
-    false
-  } else if opts.has("--sort") {
-    true
-  } else {
-    configured.sort
-  }
-  let style = style_from_options(indent, layout, quotes, sort)
   let check = opts.has("--check")
   let diff = opts.has("-d") || opts.has("--diff")
   let list = opts.has("-l") || opts.has("--list-different")
@@ -1157,7 +1221,8 @@ fn cmd_fmt(args : Array[String]) -> Int32 {
   let report_only = check || diff || list
   let mut changed = false
   let mut failed = false
-  for path in files {
+  for item in selected {
+    let (path, style) = item
     match read_source(path) {
       Some(source) => {
         let formatted = format_source(source, style) catch {
@@ -1725,22 +1790,21 @@ fn cmd_check(args : Array[String]) -> Int32 {
   let schema = @yaml.loads(schema_source) catch {
     _ => return fails("check", "cannot parse the schema")
   }
-  let data = match read_config(opts) {
-    Some(data) => data
-    None => return 2
-  }
-  let filtered = filter_ignored(
-    expanded,
-    ignore_patterns_from_yaml(data.text),
-    data.path,
-    cli_ignore_patterns(opts),
-  )
+  let cache : ConfigCache = { texts: Map([]), }
+  let cli_patterns = cli_ignore_patterns(opts)
   // The schema named by --schema is a reference, not a document to validate.
   let cwd = current_cwd()
   let schema_file = absolute_path(opts.get("--schema"), cwd)
   let files : Array[String] = []
-  for path in filtered {
-    if absolute_path(path, cwd) != schema_file {
+  for path in expanded {
+    if absolute_path(path, cwd) == schema_file {
+      continue
+    }
+    let data = match resolve_config_text(opts, path, cache) {
+      Some(data) => data
+      None => return 2
+    }
+    if !is_file_ignored(path, data.path, data.ignore_patterns, cli_patterns) {
       files.push(path)
     }
   }

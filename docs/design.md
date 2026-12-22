@@ -309,18 +309,22 @@ into CI logs and patches.
 
 ### Configuration precedence
 
-`lint`, `fmt` and `check` call `config_path`: `--no-config` turns configuration
-off; otherwise `--config FILE` wins; otherwise `discover_config_from` walks
-from the current working directory to the filesystem root looking for
-`yamlkit.yml`, `yamlkit.yaml`, `.yamlkit.yml`, `.yamlkit.yaml` in each
-directory; otherwise defaults apply. Discovery uses only the filesystem and
-the lexical path helpers in `ignore.mbt` (no environment-variable config
-lookup), so behavior is the same on Windows, macOS and Linux. An explicit
-missing `--config` is exit `2`, while an absent auto-discovered file is not an
-error. Discovery starts at the working directory rather than per target file:
-a single invocation applies one config, which keeps `lint`, `fmt` and `check`
-consistent for every file in the run. Passing a directory from elsewhere needs
-`--config` or running the command from inside that project.
+`lint`, `fmt` and `check` resolve configuration per target file through
+`config_for_target`: `--no-config` turns configuration off; otherwise
+`--config FILE` wins for every file; otherwise the target path is made
+absolute and `discover_config_from` walks from its directory to the filesystem
+root looking for `yamlkit.yml`, `yamlkit.yaml`, `.yamlkit.yml`,
+`.yamlkit.yaml` in each directory; otherwise defaults apply. This makes a
+single run over a monorepo apply each package's nearest config, including
+different rule severities, ignore patterns and format options per file.
+Discovery uses only the filesystem and the lexical path helpers in `ignore.mbt`
+(no environment-variable config lookup), so behavior is the same on Windows,
+macOS and Linux. An explicit missing `--config` is exit `2`, while an absent
+auto-discovered file is not an error. `ConfigCache` keys loaded config files by
+absolute path, so a config shared by many files is read once; parsed lint
+configs and format styles are cached per config path too. `cmd_lint`, `cmd_fmt`
+and `cmd_check` collect `(path, config)` pairs first, skipping ignored files
+and the active config file, then run using each file's own settings.
 
 The file is checked with `config_error` before it is applied. Invalid YAML,
 unknown top-level keys, unknown rules, unknown rule options or `format` keys,
@@ -335,8 +339,9 @@ invocation.
 
 `ignore` / `exclude` in the config and repeatable `--exclude` / `--ignore`
 flags are compiled by `ignore.mbt` into a small glob language and matched
-against a forward-slash path relative to the pattern's base (the config file's
-directory for config patterns, the working directory for CLI patterns).
+per target file against a forward-slash path relative to the pattern's base
+(the directory of the config file that applies to that target for config
+patterns, the working directory for CLI patterns).
 Matching is a dynamic-programming pass per token, so `**` cannot backtrack
 exponentially on adversarial patterns. A pattern without `/` matches any path
 segment; a slash anchors it; a trailing `/` turns it into a directory prefix;
@@ -387,7 +392,7 @@ block scalars.
 |---|---|
 | `yamlkit_test.mbt` | every rule, block-scalar exemption, CRLF, paths, all mutations, merge, diff, formatting + idempotency + ordering, comments, multi-document editing, aliases, schema, codegen, renderers, unified diff, format config |
 | `conformance_test.mbt` | semantic preservation and idempotency over a YAML-shape corpus, flow layout with block scalars/comments/commas, comments inside multi-line flow collections, trailing-comment placement, block-scalar line ranges, schema null/Unicode/bound/not/contains corners, schema pattern/format/patternProperties/propertyNames, truthy keys and check-keys, alias-safe array merge de-duping, YAML merge keys, unified-diff missing newline, path escaping, codegen collisions/top-level lists, wildcard edits, JSON control escaping, per-rule config and config errors |
-| `cli_wbtest.mbt` | `run` with real argument arrays: exit codes and the files it writes, including `--document`, multi-document safety, `fmt --diff`/`-l`/`--config`/`--no-config`, boolean-flag inline values, `--` end-of-options, bounded numeric options, ignore filtering and `--exclude` on lint/fmt/check, merge keys in get/check, unknown config keys, GitHub annotations and `--list-files` |
+| `cli_wbtest.mbt` | `run` with real argument arrays: exit codes and the files it writes, including `--document`, multi-document safety, `fmt --diff`/`-l`/`--config`/`--no-config`, per-target config discovery with different configs in one lint/fmt/check run, boolean-flag inline values, `--` end-of-options, bounded numeric options, ignore filtering and `--exclude` on lint/fmt/check, merge keys in get/check, unknown config keys, GitHub annotations and `--list-files` |
 | `ignore_wbtest.mbt` | path normalisation/parent/relative helpers, glob star/double-star/classes, ignore anchoring/directories/negation, config validation and upward discovery, numeric config range checks |
 | `regex_wbtest.mbt` | regex literals/anchors/search, classes and escapes, groups/alternation/quantifiers, invalid pattern rejection and linear behavior on hostile backtracking shapes |
 | `README.mbt.md` | the example in the README actually compiles and passes |
@@ -411,9 +416,6 @@ tools test; the current numbers are in the README.
 - A comment inside a multi-line flow collection is moved above the enclosing
   key/collection, not kept inside the flow.
 - A comment after the last node of a document survives `fmt` but not an edit.
-- Config discovery starts from the working directory, so one invocation uses
-  one config for all targets; use `--config` or run from inside the target
-  project for a nested config.
 - Ignore patterns are evaluated per file path; they do not prune directories
   during the walk (symlinks and VCS/build directories are skipped there).
 - Only YAML 1.1 merge keys (`<<`) are interpreted; the rest of the 1.1 schema

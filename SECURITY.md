@@ -51,8 +51,8 @@ input file or command, and what happened. Supported releases are the latest
   type or an invalid value (unknown severity, out-of-range option, bad
   layout/quotes, indent below 1, malformed `ignore`/`exclude`), makes `lint`,
   `fmt` and `check` exit `2` and name the field. `--no-config` skips the file.
-  Auto-discovery walks up from the working directory and only reads existing
-  config files; ignore patterns are matched lexically against relative paths
+  Auto-discovery walks up from each target file's directory and only reads
+  existing config files; ignore patterns are matched lexically against relative paths
   and never cause files to be opened or skipped for safety checks (symlinks
   and non-regular files are still refused on write).
 - **No hidden characters pass silently.** Control characters YAML 1.2 forbids

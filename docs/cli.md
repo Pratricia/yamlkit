@@ -281,12 +281,14 @@ Prints the library version, which a test keeps in step with `moon.mod`.
 
 ## Configuration file
 
-`lint`, `fmt` and `check` read `yamlkit.yml` from the working directory when it
-exists. If it is absent, they walk up parent directories looking for
-`yamlkit.yml`, `yamlkit.yaml`, `.yamlkit.yml` or `.yamlkit.yaml` (in that order
-within each directory) and use the nearest one. `--config FILE` selects another
-file (and skips auto-discovery); `--no-config` disables both. One file can
-configure all three commands:
+`lint`, `fmt` and `check` resolve configuration per target file: starting in
+the directory containing that file, they walk up to the filesystem root looking
+for `yamlkit.yml`, `yamlkit.yaml`, `.yamlkit.yml` or `.yamlkit.yaml` (in that
+order within each directory) and use the nearest one. A single run over a
+monorepo therefore applies each package's own rules, ignore patterns and format
+options; each config is read once per run. `--config FILE` selects one file for
+the whole run (and skips auto-discovery); `--no-config` disables both. One file
+can configure all three commands:
 
 ```yaml
 max-line-length: 100
@@ -326,7 +328,8 @@ Under `format`, the keys match the `fmt` flags: `indent` (positive integer),
 `--no-config` ignores both the file and `--config`.
 
 Top-level `ignore` and `exclude` accept a newline-separated string or a list of
-glob patterns, relative to the directory holding the config file:
+glob patterns, relative to the directory holding the config file that applies
+to that target:
 
 | Pattern | Matches |
 |---|---|

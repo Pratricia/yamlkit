@@ -80,11 +80,11 @@ expect 1 yamlkit fmt --diff --sort --quotes double "$tmp/before.yaml"
 contains '--- a/' yamlkit fmt --diff --sort --quotes double "$tmp/before.yaml"
 contains '+a: "x"' yamlkit fmt --diff --sort --quotes double "$tmp/before.yaml"
 expect 1 yamlkit fmt --list-different --sort "$tmp/before.yaml"
-printf 'format:\n  indent: 2\n  quotes: double\n  sort: true\n' > "$tmp/yamlkit.yml"
-expect 0 yamlkit fmt -w --config "$tmp/yamlkit.yml" "$tmp/before.yaml"
+printf 'format:\n  indent: 2\n  quotes: double\n  sort: true\n' > "$tmp/fmt-config.yml"
+expect 0 yamlkit fmt -w --config "$tmp/fmt-config.yml" "$tmp/before.yaml"
 grep -qx 'a: "x"' "$tmp/before.yaml" || fail "fmt --config did not apply format options"
 printf 'b: 2\na: x\n' > "$tmp/before.yaml"
-expect 0 yamlkit fmt -w --no-sort --config "$tmp/yamlkit.yml" "$tmp/before.yaml"
+expect 0 yamlkit fmt -w --no-sort --config "$tmp/fmt-config.yml" "$tmp/before.yaml"
 grep -qx 'b: 2' "$tmp/before.yaml" || fail "fmt --no-sort did not override config"
 yamlkit fmt --sort examples/unsorted.yaml > "$tmp/sorted.yaml" 2>/dev/null
 contains "a:" cat "$tmp/sorted.yaml"
@@ -220,11 +220,12 @@ printf -- '---\nname: ok\n' > "$tmp/proj/keep/ok.yaml"
 printf -- 'flag:    yes\n' > "$tmp/proj/vendor/bad.yaml"
 printf -- 'flag:    yes\n' > "$tmp/proj/sub/skip.yaml"
 printf -- 'flag:    yes\n' > "$tmp/proj/vendor/fmt.yaml"
-expect 1 yamlkit lint "$tmp/proj"
+expect 0 yamlkit lint "$tmp/proj"
 if ! (cd "$tmp/proj" && yamlkit lint .); then fail "upward config discovery did not ignore files"; fi
 if ! (cd "$tmp/proj/sub" && yamlkit lint .); then fail "config was not found from a subdirectory"; fi
 if ! (cd "$tmp/proj" && yamlkit fmt --check .); then fail "fmt did not apply config ignore patterns"; fi
-expect 0 yamlkit lint --exclude vendor/ --exclude sub/ "$tmp/proj"
+expect 1 yamlkit lint --no-config "$tmp/proj"
+expect 0 yamlkit lint --no-config --exclude vendor/ --exclude sub/ "$tmp/proj"
 printf 'rulez:\n  truthy: off\n' > "$tmp/unknown-config.yml"
 expect 2 yamlkit lint --config "$tmp/unknown-config.yml" examples/messy.yaml
 

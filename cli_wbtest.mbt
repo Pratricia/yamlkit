@@ -686,6 +686,78 @@ test "cli: unknown config keys and bad ignore values are rejected" {
 }
 
 ///|
+test "cli: config discovery is per target in nested projects" {
+  let dir = scratch_dir()
+  let root = "\{dir}/monorepo"
+  let pkg_a = "\{root}/pkg-a"
+  let pkg_b = "\{root}/pkg-b"
+  let deep = "\{pkg_b}/deep"
+  let pkg_c = "\{root}/pkg-c"
+  let broken = "\{root}/broken"
+  ensure_cli_dir(root)
+  ensure_cli_dir(pkg_a)
+  ensure_cli_dir(pkg_b)
+  ensure_cli_dir(deep)
+  ensure_cli_dir(pkg_c)
+  ensure_cli_dir(broken)
+  // Remove format targets left by an earlier run before linting the tree.
+  for stale in ["\{pkg_a}/fmt.yaml", "\{pkg_b}/fmt.yaml"] {
+    if @fs.path_exists(stale) {
+      @fs.remove_file(stale) catch {
+        _ => ()
+      }
+    }
+  }
+  // pkg-a: truthy off, ignored.yaml ignored, double quotes + sorted format.
+  write_text(
+    "\{pkg_a}/yamlkit.yml",
+    "rules:\n  truthy: off\nignore: |\n  ignored.yaml\nformat:\n  quotes: double\n  sort: true\n",
+  )
+  write_text("\{pkg_a}/flag.yaml", "---\nname: ok\nflag: yes\n")
+  write_text("\{pkg_a}/ignored.yaml", "flag:    yes\n")
+  // pkg-b: truthy reported, single quotes and no sorting; deep overrides rules.
+  write_text(
+    "\{pkg_b}/yamlkit.yml",
+    "rules:\n  truthy: error\nformat:\n  quotes: single\n  sort: false\n",
+  )
+  write_text("\{pkg_b}/flag.yaml", "---\nflag: yes\n")
+  write_text("\{deep}/yamlkit.yml", "rules:\n  truthy: off\n")
+  write_text("\{deep}/flag.yaml", "---\nflag: yes\n")
+  // pkg-c ignores its invalid-for-schema file.
+  write_text(
+    "\{pkg_c}/yamlkit.yml",
+    "ignore: bad.yaml\nrules:\n  truthy: off\n",
+  )
+  write_text("\{pkg_c}/ok.yaml", "---\nname: ok\n")
+  write_text("\{pkg_c}/bad.yaml", "---\nname: 3\n")
+  write_text("\{broken}/yamlkit.yml", "rulez:\n  truthy: off\n")
+  write_text("\{broken}/a.yaml", "---\na: 1\n")
+  // Discovery starts from each target's directory, even from this cwd.
+  assert_eq(run(["lint", "\{pkg_a}/flag.yaml"]), 0)
+  assert_eq(run(["lint", pkg_a]), 0)
+  assert_eq(run(["lint", "\{pkg_b}/flag.yaml"]), 1)
+  assert_eq(run(["lint", "\{deep}/flag.yaml"]), 0)
+  // One run, several configs: pkg-a and deep are clean, pkg-b is not.
+  assert_eq(run(["lint", pkg_a, deep]), 0)
+  assert_eq(run(["lint", pkg_a, pkg_b]), 1)
+  // A broken config anywhere in the run fails with exit 2.
+  assert_eq(run(["lint", pkg_a, broken]), 2)
+  // Each file is formatted with the config nearest to it.
+  write_text("\{pkg_a}/fmt.yaml", "b: hi\na: 1\n")
+  write_text("\{pkg_b}/fmt.yaml", "b: hi\na: 1\n")
+  assert_eq(run(["fmt", "-w", "\{pkg_a}/fmt.yaml", "\{pkg_b}/fmt.yaml"]), 0)
+  assert_eq(read_text("\{pkg_a}/fmt.yaml"), "a: 1\nb: \"hi\"\n")
+  assert_eq(read_text("\{pkg_b}/fmt.yaml"), "b: 'hi'\na: 1\n")
+  // check uses the nearest config's ignore patterns.
+  let schema = "\{root}/schema.yaml"
+  write_text(
+    schema, "type: object\nrequired: [name]\nproperties:\n  name:\n    type: string\n",
+  )
+  assert_eq(run(["check", "--schema", schema, pkg_c]), 0)
+  assert_eq(run(["check", "--schema", schema, "--no-config", pkg_c]), 1)
+}
+
+///|
 test "cli: YAML merge keys are visible to get and check" {
   let dir = scratch_dir()
   let target = "\{dir}/merge-cli.yaml"
