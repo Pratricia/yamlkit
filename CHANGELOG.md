@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.13 — 2026-12-22
+
+- **Comments inside multi-line flow collections are no longer lost.**
+  `moonyaml` parses them away; `scan_flow_line` now follows bracket depth and
+  quote state across flow lines, collects standalone and line-end comments
+  (ignoring `#` inside quoted scalars), and attaches them to the enclosing
+  key/collection. They are emitted above that key/collection, so the file is
+  valid, idempotent and keeps every comment. Flow items with an inner comment
+  may switch to block form so the comment stays above the item.
+- 133 tests (up from 132), adding a conformance case for line-end and
+  standalone flow comments, quoted `#`, root flow comments and flow inside a
+  sequence.
+
 ## 0.1.12 — 2026-12-22
 
 Editing polish found while probing `set` with awkward paths and root

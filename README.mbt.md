@@ -13,10 +13,10 @@ a ninth one.
 
 ## Status
 
-- 131 unit/CLI tests and one README doctest, all passing
+- 132 unit/CLI tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
-- published on mooncakes.io as `Pratricia/yamlkit@0.1.12`
+- published on mooncakes.io as `Pratricia/yamlkit@0.1.13`
 
 ## Why another YAML project
 
@@ -191,7 +191,10 @@ errors with exit `2`.
 
 Standalone comments are reattached to the node they sit above before the
 rewrite, so they survive and move with their key when `--sort` is used. A `#`
-inside a block scalar is content and is never touched.
+inside a block scalar is content and is never touched. Comments inside a
+multi-line flow collection are collected and written above the enclosing
+key/collection, so formatting does not silently drop them (their position
+inside the flow moves to the block position outside it).
 
 ### Query and edit
 
@@ -511,9 +514,9 @@ threat model and its limits.
 - `lint` cannot see problems that need type knowledge (`port: "not a number"`),
   which is what `check --schema` is for.
 - `fmt` leaves documents without `---` alone; `lint --fix` is what adds one.
-- A standalone comment inside a multi-line flow collection is not reattached,
-  and an edit drops a comment that sits after the last node of a document
-  (`fmt` keeps it).
+- An edit drops a comment that sits after the last node of a document
+  (`fmt` keeps it), and a comment inside a multi-line flow collection is
+  moved above the enclosing key/collection rather than kept inside the flow.
 - There is no input-size or timeout limit; deeply nested or very large input
   can still consume parser memory and CPU. In-place writes are direct, not
   atomic (the current file API has no rename).
@@ -573,7 +576,8 @@ generation (including colliding names and top-level sequences), unified diff
 (context, insertion, deletion, missing final newline), format configuration,
 CLI/config validation, dangling-alias guards, sequence-index bounds, quoted
 keys in `key-order`, quoting of newly created keys, root-metadata preservation,
-GitHub annotations and the renderers.
+comments inside multi-line flow collections, GitHub annotations and the
+renderers.
 `conformance_test.mbt` adds property-style checks over a YAML-shape corpus:
 formatting preserves the JSON value, formatting is idempotent across
 profiles, control characters are reported, alias bombs and deep alias chains
@@ -670,7 +674,7 @@ features.
 
 ### Verification
 
-- `moon check --deny-warn`, `moon fmt` clean; 131 tests plus a README doctest, 132 in total.
+- `moon check --deny-warn`, `moon fmt` clean; 132 tests plus a README doctest, 133 in total.
 - `examples/` are exercised by the CI smoke test: lint, `--fix`, format
   idempotency, get/set/merge/diff/check/gen; the smoke script also checks
   symlink refusal, control characters, per-rule config, invalid config and
@@ -694,7 +698,7 @@ published APIs, with licences recorded below.
 |---|---|
 | 01 MoonBit-first | every line of implementation is MoonBit; no wrappers around another language's binary |
 | 02 public repo, steady commits | <https://github.com/Pratricia/yamlkit> |
-| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 132 tests, CI |
+| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 133 tests, CI |
 | 04 substantial addition | new published toolkit; the three existing YAML CLIs convert, demo or check one domain (table above) |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
 | 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md`, `docs/comparison.md`, `docs/testing.md`, `SECURITY.md` and `#proposal` above |
