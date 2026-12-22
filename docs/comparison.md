@@ -143,7 +143,10 @@ What `yamlkit` adopted from this round:
   validators, alias-safe array de-duping in `merge`, and bounded CLI numeric
   options / boolean-flag validation. 0.1.17 makes config discovery per target
   file, so a monorepo run applies each package's nearest config
-  (Prettier/yamllint-style behavior) with caching.
+  (Prettier/yamllint-style behavior) with caching. 0.1.18 adds
+  `fmt --debug-check`, a runtime semantic guard matching Prettier's
+  `--debug-check` contract: re-parse both sides, compare resolved JSON values,
+  and refuse to write or print a file if formatting changed it.
 - **Configuration, testing and CI hygiene** (yamllint + yamlfmt + Prettier):
   `SECURITY.md` states the threat model; `docs/testing.md` maps the test
   groups to the mature projects; CI uses `permissions: contents: read`,
@@ -168,9 +171,6 @@ Not applicable or not copied:
 
 ## Next steps if the project continues
 
-- A `fmt --debug-check`-style flag that re-parses formatted output and
-  compares semantic values (Prettier has the flag; the property is already
-  asserted in `conformance_test.mbt`).
 - More yamllint rules where a text check is unambiguous: flow punctuation
   spacing (`colons`, `commas`, `braces`, `brackets`) needs token positions
   from the marked event stream to avoid false positives inside quoted

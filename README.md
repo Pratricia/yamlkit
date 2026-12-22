@@ -13,10 +13,10 @@ a ninth one.
 
 ## Status
 
-- 153 unit/CLI tests and one README doctest, all passing
+- 154 unit/CLI tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
-- published on mooncakes.io as `Pratricia/yamlkit@0.1.17`
+- published on mooncakes.io as `Pratricia/yamlkit@0.1.18`
 
 ## Why another YAML project
 
@@ -185,9 +185,11 @@ test formats twice and compares. `--check` prints files that would change
 and exits `1`; `--diff` / `-d` prints a unified diff with three lines of
 context; `--list-different` / `-l` prints only the paths. All three are
 read-only and exit `1` when something differs, so CI can pick the output it
-wants. `-w` rewrites in place. Invalid option values (`--layout`,
-`--quotes`, a non-positive `--indent`, an unknown `--format`) are usage
-errors with exit `2`.
+wants. `-w` rewrites in place. `--debug-check` re-parses the source and the
+formatted result, compares each document's resolved JSON value, and refuses to
+write/print a file if formatting changed it (exit `2`). Invalid option values
+(`--layout`, `--quotes`, an `--indent` outside 1–1000, an unknown `--format`)
+are usage errors with exit `2`.
 
 Standalone comments are reattached to the node they sit above before the
 rewrite, so they survive and move with their key when `--sort` is used. A `#`
@@ -629,7 +631,8 @@ keys in `key-order`, quoting of newly created keys, root-metadata preservation,
 comments inside multi-line flow collections, YAML merge keys, ignore/exclude
 globs and per-target upward config discovery (different configs in one run),
 regex/schema pattern, format, patternProperties and propertyNames validation,
-alias-safe array de-duping in merge, GitHub annotations and the renderers.
+alias-safe array de-duping in merge, `fmt --debug-check` semantic guarding,
+GitHub annotations and the renderers.
 `conformance_test.mbt` adds property-style checks over a YAML-shape corpus:
 formatting preserves the JSON value, formatting is idempotent across
 profiles, control characters are reported, alias bombs and deep alias chains
@@ -731,7 +734,7 @@ Out: a new YAML parser, a language server, full JSON Schema, a general YAML
 
 ### Verification
 
-- `moon check --deny-warn`, `moon fmt` clean; 153 tests plus a README doctest, 154 in total.
+- `moon check --deny-warn`, `moon fmt` clean; 154 tests plus a README doctest, 155 in total.
 - `examples/` are exercised by the CI smoke test: lint, `--fix`, format
   idempotency, get/set/merge/diff/check/gen; the smoke script also checks
   symlink refusal, control characters, per-rule config, invalid config and
@@ -758,7 +761,7 @@ published APIs, with licences recorded below.
 |---|---|
 | 01 MoonBit-first | every line of implementation is MoonBit; no wrappers around another language's binary |
 | 02 public repo, steady commits | <https://github.com/Pratricia/yamlkit> |
-| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 154 tests, CI |
+| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 155 tests, CI |
 | 04 substantial addition | new published toolkit; the three existing YAML CLIs convert, demo or check one domain (table above) |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
 | 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md`, `docs/comparison.md`, `docs/testing.md`, `SECURITY.md` and `#proposal` above |

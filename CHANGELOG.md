@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.18 — 2026-12-22
+
+- **`fmt --debug-check` semantic guard.** After formatting, both the source
+  and the result are parsed, aliases and merge keys are resolved, and every
+  document's JSON projection is compared. If the document count or any value
+  differs, the file is reported on stderr, the run exits `2`, and that file is
+  neither written nor printed; other files still run. This is the runtime
+  counterpart of the conformance property test and mirrors Prettier's
+  `--debug-check`.
+- 155 tests (up from 154): direct `format_preserves_value` assertions
+  (equal semantics, changed scalar/array, merge keys) and CLI tests for
+  `--debug-check` with `--check` and `-w --sort`; smoke checks the flag too.
+
 ## 0.1.17 — 2026-12-22
 
 - **Config lookup is per target file.** `lint`, `fmt` and `check` start the
