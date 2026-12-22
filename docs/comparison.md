@@ -138,7 +138,10 @@ What `yamlkit` adopted from this round:
   adds ignore/exclude globs and upward config discovery (yamllint/yamlfmt/
   Prettier parity), stricter config validation (unknown keys, rules and
   options are errors), and YAML merge-key resolution for `get`, `diff`,
-  `check` and `gen`.
+  `check` and `gen`. 0.1.16 adds a linear-time regex engine for Schema
+  `pattern`, `patternProperties` and `propertyNames`, practical `format`
+  validators, alias-safe array de-duping in `merge`, and bounded CLI numeric
+  options / boolean-flag validation.
 - **Configuration, testing and CI hygiene** (yamllint + yamlfmt + Prettier):
   `SECURITY.md` states the threat model; `docs/testing.md` maps the test
   groups to the mature projects; CI uses `permissions: contents: read`,
@@ -172,8 +175,9 @@ Not applicable or not copied:
   spacing (`colons`, `commas`, `braces`, `brackets`) needs token positions
   from the marked event stream to avoid false positives inside quoted
   scalars.
-- Schema `pattern` and `format` keywords would need a small regex engine or a
-  documented subset; `check` stays dependency-free for now.
+- The Schema regex subset covers common patterns and rejects lookarounds,
+  backreferences and inline flags; more formats (for example `duration`,
+  `json-pointer`) can be added to `schema_format.mbt` without new dependencies.
 - An input-size or node-count guard in the CLI, once MoonBit's file API
   exposes size cheaply across all targets; parser depth and time remain the
   upstream libraries' responsibility.

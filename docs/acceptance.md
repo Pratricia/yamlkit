@@ -4,7 +4,7 @@ This page maps each acceptance criterion of the December MoonBit hackathon to
 concrete, re-runnable evidence. It is written for the reviewer who has ten
 minutes and a fresh clone.
 
-Last verified: 2026-12-22 · version 0.1.15 · 44 commits · 144 tests (143
+Last verified: 2026-12-22 · version 0.1.16 · 46 commits · 153 tests (152
 unit/conformance/CLI + 1 README doctest)
 
 ## One-command check
@@ -27,9 +27,9 @@ binary job that installs the package and runs the installed `yamlkit`.
 
 | Criterion | Evidence |
 |---|---|
-| 01 MoonBit-first | Every implementation file is MoonBit (`cli.mbt`, `lint.mbt`, `format.mbt`, `comment.mbt`, `node_ops.mbt`, `ignore.mbt`, `stream.mbt`, `schema.mbt`, `gen.mbt`, `diagnostic.mbt`, `unidiff.mbt`, `order.mbt`, `path.mbt`). No wrapper around another language's binary; the CLI entry point is `cmd/yamlkit/main.mbt`. |
-| 02 public repository, traceable commits | <https://github.com/Pratricia/yamlkit>, default branch `main`, 44 commits, tags `v0.1.0` … `v0.1.15`. Each release is a separate commit with its CHANGELOG entry. |
-| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`; examples in `examples/`; `scripts/smoke.sh` exercises lint, `--fix`, fmt, get, set, unset, merge, diff, check, gen, info, rules, version, symlink refusal, control characters, per-rule config, invalid config, merge keys, upward config discovery and ignore patterns; library example in `examples/embed/`. |
+| 01 MoonBit-first | Every implementation file is MoonBit (`cli.mbt`, `lint.mbt`, `format.mbt`, `comment.mbt`, `node_ops.mbt`, `ignore.mbt`, `regex.mbt`, `schema.mbt`, `schema_format.mbt`, `stream.mbt`, `gen.mbt`, `diagnostic.mbt`, `unidiff.mbt`, `order.mbt`, `path.mbt`). No wrapper around another language's binary; the CLI entry point is `cmd/yamlkit/main.mbt`. |
+| 02 public repository, traceable commits | <https://github.com/Pratricia/yamlkit>, default branch `main`, 46 commits, tags `v0.1.0` … `v0.1.16`. Each release is a separate commit with its CHANGELOG entry. |
+| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`; examples in `examples/`; `scripts/smoke.sh` exercises lint, `--fix`, fmt, get, set, unset, merge, diff, check, gen, info, rules, version, symlink refusal, control characters, per-rule config, invalid config, merge keys, upward config discovery and ignore patterns, schema pattern/format/patternProperties and bounded option values; library example in `examples/embed/`. |
 | 04 meaningful work | New project; the ecosystem audit in the README lists every YAML CLI found (a converter, a demo, a domain checker) and the capabilities none of them has. |
 | 05 open-source compliance | Apache-2.0 (`LICENSE`); dependency licences and usage in [`THIRD_PARTY.md`](../THIRD_PARTY.md); no copied source. |
 | 06 explainable AI use | README `#proposal` has an AI disclosure; `docs/design.md` explains the layering, contracts and deliberate limits; `docs/rules.md` explains each rule; `docs/cli.md` explains every flag; `docs/comparison.md` explains what was learned from mature YAML tools (features, tests and security) and what was left out; `docs/testing.md` explains the test groups; `SECURITY.md` states the threat model. |
@@ -78,15 +78,23 @@ binary job that installs the package and runs the installed `yamlkit`.
   unknown top-level keys, rules, options and `format` keys; reads (`get`,
   `diff`, `check`, `gen`) resolve YAML merge keys `<<` (explicit keys win,
   sequence precedence, quoted `"<<"` stays literal).
+- **Schema and robustness (0.1.16)**: a dependency-free Thompson-NFA regex
+  engine powers `pattern`, `patternProperties` and `propertyNames` (linear
+  time, quantifier/program caps, invalid patterns reported); `format`
+  validates email/uri/date/time/date-time/ipv4/ipv6/hostname/uuid; `merge
+  --append-arrays` de-dupes structurally without alias expansion; boolean CLI
+  flags reject inline values, `--` ends options, and oversized numeric options
+  are rejected instead of wrapping or allocating huge indentation.
 - **Multi-document safety**: `set`/`unset` rewrite the whole stream and replace
   only the selected document; `diff` compares by position; `check` validates
   every document; `merge` refuses a stream with a clear message.
 - **Schema check**: `type`, `enum`, `const`, `required`, `properties`,
-  `additionalProperties`, `minProperties`, `maxProperties`, `items`,
-  `uniqueItems`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`,
-  `multipleOf`, `not`, `contains`, `minLength`, `maxLength`, `minItems`,
-  `maxItems`, `nullable`, `allOf`, `anyOf`, `oneOf`, local `$ref`;
-  `--format json` for tooling.
+  `patternProperties`, `additionalProperties`, `propertyNames`, `minProperties`,
+  `maxProperties`, `items`, `uniqueItems`, `minimum`, `maximum`,
+  `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`, `not`, `contains`,
+  `minLength`, `maxLength`, `minItems`, `maxItems`, `nullable`, `allOf`,
+  `anyOf`, `oneOf`, regex `pattern`, `format` (email/uri/date/time/date-time/
+  ipv4/ipv6/hostname/uuid), local `$ref`; `--format json` for tooling.
 - **Code generation**: `gen` infers MoonBit structs with
   `#derive(@json.ToJson, @json.FromJson, Debug, Eq)`.
 - **Robustness**: UTF-8 BOM, CRLF, emoji/astral characters, cyclic aliases and
@@ -96,7 +104,7 @@ binary job that installs the package and runs the installed `yamlkit`.
 
 - `moon check --deny-warn` → 0 warnings.
 - `moon fmt` → no diff.
-- **144 tests**: rule-by-rule lint tests, truthy keys with check-keys, blank-line and hyphen edge cases,
+- **153 tests**: rule-by-rule lint tests, truthy keys with check-keys, blank-line and hyphen edge cases,
   control characters, block-scalar exemption and line ranges, CRLF and BOM,
   paths (quoted keys with escapes, empty keys, indexes, wildcards), every
   mutation, merge semantics, diff operations, formatting idempotency,
@@ -109,13 +117,15 @@ binary job that installs the package and runs the installed `yamlkit`.
   and CLI values, index bounds, quoted keys in `key-order`, quoting of created
   keys and root metadata, merge keys, path/glob/ignore rules and upward config
   discovery, ignore filtering with CLI `--exclude`, strict config validation
-  for unknown keys/rules/options, `--no-config`, GitHub annotations, renderers,
-  and a CLI group that asserts exit codes and files written.
+  for unknown keys/rules/options, regex/format/patternProperties schema tests,
+  alias-safe merge de-duping, bounded CLI numeric options and boolean flag
+  validation, `--no-config`, GitHub annotations, renderers, and a CLI group
+  that asserts exit codes and files written.
 - **CI**: Linux/macOS/Windows wasm test matrix, a native binary job that
   installs and runs the tool, `scripts/smoke.sh`, README sync check, and
   "yamlkit lints its own workflow".
 - **Independent consumer check**: a fresh project can `moon add
-  Pratricia/yamlkit@0.1.15` and compile/run against it.
+  Pratricia/yamlkit@0.1.16` and compile/run against it.
 
 ## MoonBit ecosystem relevance
 
@@ -123,7 +133,7 @@ binary job that installs the package and runs the installed `yamlkit`.
   `moonbitstack/moonyaml` (tree, comments, anchors) and
   `moonbit-community/yaml` (marked event stream). Both are used through their
   published APIs.
-- Published on mooncakes.io as `Pratricia/yamlkit@0.1.15`; installable as a
+- Published on mooncakes.io as `Pratricia/yamlkit@0.1.16`; installable as a
   command (`moon install Pratricia/yamlkit/cmd/yamlkit`) and as a library
   (`moon add Pratricia/yamlkit`).
 - Same layer as `moonjson-toolkit` for JSON and `toml_cli` for TOML; fills the

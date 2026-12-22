@@ -20,10 +20,10 @@ yamlkit 不写第 9 个解析器，而是构建在 `moonbitstack/moonyaml` 的 N
 
 ## 状态
 
-- 144 个测试（143 个单元/CLI/一致性测试 + 1 个 README doctest），全部通过
+- 153 个测试（152 个单元/CLI/一致性测试 + 1 个 README doctest），全部通过
 - `moon check --deny-warn`、`moon fmt` 干净
 - GitHub Actions：Linux / macOS / Windows + native 二进制安装运行
-- mooncakes.io：`Pratricia/yamlkit@0.1.15`
+- mooncakes.io：`Pratricia/yamlkit@0.1.16`
 
 ## 安装
 
@@ -52,7 +52,7 @@ moonrun _build/wasm/debug/build/cmd/yamlkit/yamlkit.wasm -- --help
 | `get` / `set` / `unset` | 路径读写：key、`[n]`、引号 key、`*` 通配、`$`；`--document N` 选择多文档；读取路径时解析锚点别名与 YAML 合并键 `<<` |
 | `merge` | 深合并；数组可 `--append-arrays` |
 | `diff` | 结构化差异，text / JSON；多文档按位置比较；别名与合并键按读取语义展开 |
-| `check` | JSON Schema 子集校验（含 `$ref`、`allOf`/`anyOf`/`oneOf`、`not`/`contains`、`exclusiveMinimum/Maximum`、`multipleOf`、`uniqueItems` 等）；校验前解析别名与合并键；支持配置忽略过滤；`--format json` |
+| `check` | JSON Schema 子集校验（含 `$ref`、`allOf`/`anyOf`/`oneOf`、`not`/`contains`、`exclusiveMinimum/Maximum`、`multipleOf`、`uniqueItems`、线性时间正则 `pattern`/`patternProperties`、`propertyNames`、`format`：email/uri/date/time/date-time/ipv4/ipv6/hostname/uuid）；校验前解析别名与合并键；支持配置忽略过滤；`--format json` |
 | `gen` | 从样例推断 MoonBit struct（带 `@json.ToJson/FromJson`） |
 | `info` | 文档数、节点数、映射/序列/标量、最大深度；`--format json` |
 | `rules` / `version` | 规则列表 / 版本 |
@@ -99,8 +99,8 @@ moon run cmd/yamlkit --target wasm -- gen --name Deploy examples/deployment.yaml
 | 标准 | 证据 |
 |---|---|
 | MoonBit 为主 | 全部实现为 MoonBit |
-| 仓库公开、提交可追踪 | 公开仓库，持续提交，`v0.1.0` … `v0.1.15` |
-| 可运行 | README、`examples/`、`scripts/smoke.sh`、144 个测试、三系统 CI |
+| 仓库公开、提交可追踪 | 公开仓库，持续提交，`v0.1.0` … `v0.1.16` |
+| 可运行 | README、`examples/`、`scripts/smoke.sh`、153 个测试、三系统 CI |
 | 工作有效 | 新项目，非重复/拆分；同类项目对照见英文 README |
 | 开源合规 | Apache-2.0；依赖许可证见 [THIRD_PARTY.md](THIRD_PARTY.md) |
 | AI 可解释 | README `#proposal` 的 AI disclosure；`docs/design.md` 说明分层、契约与边界 |

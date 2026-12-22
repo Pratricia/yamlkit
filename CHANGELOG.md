@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.1.16 — 2026-12-22
+
+Schema validation and hardening:
+
+- **Regex `pattern`, `patternProperties` and `propertyNames`.** A
+  dependency-free regex engine (`regex.mbt`) compiles the common subset
+  (literals, `.`, anchors, classes/ranges, `\d`/`\w`/`\s`, escapes, groups,
+  alternation, `*` `+` `?` `{n}` `{n,}` `{n,m}`) to a Thompson NFA and
+  simulates it in linear time, so hostile backtracking shapes cannot hang.
+  Quantifiers above 1000 and programs above 50,000 instructions are rejected;
+  invalid patterns are reported as findings. `patternProperties` keys count as
+  known for `additionalProperties`, and `propertyNames` validates every key.
+- **`format` validators** (`schema_format.mbt`): `email`, `uri`, `date`,
+  `time`, `date-time`, `ipv4`, `ipv6`, `hostname` and `uuid`; unknown format
+  names remain annotations and pass.
+- **Alias-safe merge de-duping.** `merge --append-arrays` compares items with
+  a structural walk (`node_structurally_equal`, mappings order-independent)
+  instead of `Node::to_json`, so chained-anchor items cannot expand during
+  duplicate checks.
+- **CLI hardening.** Boolean flags reject inline values (`--fix=yes`), `--`
+  ends option parsing, integer flags reject values that would wrap Int32, and
+  `--indent` is capped at 1000 (matching `format.indent`).
+- 153 tests (up from 144): regex unit tests (including invalid patterns and
+  hostile shapes), schema format/pattern/patternProperties/propertyNames
+  tests, alias-safe merge test, boolean-flag/`--`/numeric-bound CLI tests and
+  smoke checks for schema regex/format and oversized options.
+
 ## 0.1.15 — 2026-12-22
 
 Configuration and YAML read semantics:
