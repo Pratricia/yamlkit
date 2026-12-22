@@ -17,6 +17,15 @@ fn scratch_dir() -> String {
 }
 
 ///|
+fn ensure_cli_dir(path : String) -> Unit {
+  if !@fs.path_exists(path) {
+    @fs.create_dir(path) catch {
+      _ => ()
+    }
+  }
+}
+
+///|
 fn read_text(path : String) -> String {
   @fs.read_file_to_string(path) catch {
     @fs.IOError(message) => {
@@ -577,4 +586,91 @@ test "cli: set quotes an unsafe new key and keeps sibling edits readable" {
   assert_eq(run(["set", "root.\"a: b\"", "v", target, "-i"]), 0)
   assert_eq(run(["get", "root.\"a: b\"", target]), 0)
   assert_eq(run(["lint", "--min-severity", "warning", target]), 0)
+}
+
+///|
+test "cli: config ignore and --exclude filter lint, fmt and check" {
+  let dir = scratch_dir()
+  let base = "\{dir}/ignore-cli"
+  let project = "\{base}/project"
+  ensure_cli_dir(base)
+  ensure_cli_dir(project)
+  ensure_cli_dir("\{project}/keep")
+  ensure_cli_dir("\{project}/vendor")
+  ensure_cli_dir("\{project}/sub")
+  let config = "\{base}/ignore-config.yml"
+  write_text(config, "ignore: |\n  vendor/\n  **/skip.yaml\n")
+  write_text("\{project}/keep/ok.yaml", "---\nname: ok\n")
+  write_text("\{project}/vendor/bad.yaml", "flag:    yes\n")
+  write_text("\{project}/sub/skip.yaml", "flag:    yes\n")
+  let schema = "\{base}/schema.yaml"
+  write_text(
+    schema, "type: object\nrequired: [name]\nproperties:\n  name:\n    type: string\n",
+  )
+  // Without the config the ignored files are real findings.
+  assert_eq(run(["lint", project]), 1)
+  assert_eq(run(["check", "--schema", schema, project]), 1)
+  assert_eq(run(["fmt", "--check", project]), 1)
+  // With config ignore patterns only the clean file remains.
+  assert_eq(run(["lint", "--config", config, project]), 0)
+  assert_eq(run(["check", "--config", config, "--schema", schema, project]), 0)
+  assert_eq(run(["fmt", "--check", "--config", config, project]), 0)
+  // --no-config disables the ignore patterns.
+  assert_eq(run(["lint", "--config", config, "--no-config", project]), 1)
+  // Repeatable CLI --exclude works relative to the working directory.
+  assert_eq(
+    run(["lint", "--exclude", "vendor/", "--exclude", "sub/", project]),
+    0,
+  )
+  assert_eq(
+    run(["fmt", "--check", "--exclude", "vendor/", "--exclude", "sub/", project]),
+    0,
+  )
+  // Negation: `!keep.yaml` re-includes a file matched by an earlier pattern.
+  let base2 = "\{dir}/ignore-negation"
+  let project2 = "\{base2}/project"
+  ensure_cli_dir(base2)
+  ensure_cli_dir(project2)
+  write_text("\{project2}/keep.yaml", "flag: yes\n")
+  write_text("\{project2}/drop.yaml", "flag: yes\n")
+  let reinclude = "\{base2}/reinclude.yml"
+  write_text(reinclude, "ignore: |\n  *.yaml\n  !keep.yaml\n")
+  let drop_all = "\{base2}/drop-all.yml"
+  write_text(drop_all, "ignore: |\n  *.yaml\n")
+  assert_eq(run(["lint", "--config", reinclude, project2]), 1)
+  assert_eq(run(["lint", "--config", drop_all, project2]), 0)
+}
+
+///|
+test "cli: unknown config keys and bad ignore values are rejected" {
+  let dir = scratch_dir()
+  let bad = "\{dir}/bad-keys.yml"
+  write_text(bad, "rulez:\n  truthy: off\n")
+  assert_eq(run(["lint", "--config", bad, "examples/deployment.yaml"]), 2)
+  write_text(bad, "rules:\n  line-lenght: error\n")
+  assert_eq(run(["lint", "--config", bad, "examples/deployment.yaml"]), 2)
+  write_text(bad, "rules:\n  line-length:\n    maxx: 10\n")
+  assert_eq(run(["lint", "--config", bad, "examples/deployment.yaml"]), 2)
+  write_text(bad, "format:\n  indnet: 2\n")
+  assert_eq(run(["fmt", "--config", bad, "examples/deployment.yaml"]), 2)
+  write_text(bad, "ignore: 3\n")
+  assert_eq(run(["lint", "--config", bad, "examples/deployment.yaml"]), 2)
+  write_text(bad, "ignore:\n  - ''\n")
+  assert_eq(run(["lint", "--config", bad, "examples/deployment.yaml"]), 2)
+}
+
+///|
+test "cli: YAML merge keys are visible to get and check" {
+  let dir = scratch_dir()
+  let target = "\{dir}/merge-cli.yaml"
+  write_text(target, "base: &b\n  port: 80\nservice:\n  <<: *b\n  name: web\n")
+  let schema = "\{dir}/merge-cli-schema.yaml"
+  write_text(
+    schema, "type: object\nrequired: [service]\nproperties:\n  service:\n    type: object\n    required: [name, port]\n    properties:\n      name: { type: string }\n      port: { type: integer }\n",
+  )
+  assert_eq(run(["get", "service.port", target]), 0)
+  assert_eq(run(["get", "service.missing", target]), 1)
+  assert_eq(run(["check", "--schema", schema, target]), 0)
+  // The literal mapping still writes the merge key and anchor unchanged.
+  assert_true(read_text(target).contains("<<: *b"))
 }

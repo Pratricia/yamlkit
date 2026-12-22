@@ -37,12 +37,15 @@ input file or command, and what happened. Supported releases are the latest
   unambiguous answer (line endings, trailing whitespace outside block
   scalars, final newline, document start, comment spacing). It never
   requotes `yes`/`no`, `0755` or a timestamp.
-- **Configuration is checked.** A `yamlkit.yml` that is not valid YAML, or
-  whose known fields have the wrong type or an invalid value (unknown
-  severity, out-of-range option, bad layout/quotes, indent below 1), makes
-  `lint` and `fmt` exit `2` and name the field. Unknown rule names are still
-  ignored so a config written for a newer release keeps working.
-  `--no-config` skips the file.
+- **Configuration is checked.** A `yamlkit.yml` that is not valid YAML, has
+  an unknown top-level key, rule, rule option or `format` key, has the wrong
+  type or an invalid value (unknown severity, out-of-range option, bad
+  layout/quotes, indent below 1, malformed `ignore`/`exclude`), makes `lint`,
+  `fmt` and `check` exit `2` and name the field. `--no-config` skips the file.
+  Auto-discovery walks up from the working directory and only reads existing
+  config files; ignore patterns are matched lexically against relative paths
+  and never cause files to be opened or skipped for safety checks (symlinks
+  and non-regular files are still refused on write).
 - **No hidden characters pass silently.** Control characters YAML 1.2 forbids
   (C0 other than tab/LF/CR, DEL, C1 other than NEL) are reported as the
   `non-printable` lint rule even though the underlying parser accepts them.

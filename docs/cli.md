@@ -20,7 +20,9 @@ Where a command takes files, it also takes directories: `lint`, `fmt`,
 `check` and `info` walk each directory for `*.yaml` and `*.yml`, skip `.git`,
 `_build`, `.mooncakes` and `node_modules`, do not follow symbolic links, and
 process the result in sorted order. A directory with no YAML files is a usage
-error (`2`).
+error (`2`). `lint`, `fmt` and `check` additionally drop files matched by
+ignore patterns, the active config file itself, and (for `check`) the
+`--schema` file; if everything is filtered out they succeed with no findings.
 
 In-place writes (`fmt -w`, `lint --fix`, `set -i`, `unset -i`, `merge -i`)
 only write regular files; a symbolic link or special file is refused with
@@ -31,15 +33,16 @@ exit `2` and a message, so a link cannot redirect a rewrite to another file.
 ## lint
 
 ```text
-yamlkit lint [--config FILE] [--no-config]
+yamlkit lint [--config FILE] [--no-config] [--exclude GLOB]...
              [--format text|json|sarif|github]
              [--min-severity LEVEL] [--fix] [--list-files] [-q] FILE...
 ```
 
 | Flag | Meaning |
 |---|---|
-| `--config FILE` | read `max-line-length` and `rules` from FILE |
-| `--no-config` | ignore `yamlkit.yml` and `--config`, use defaults |
+| `--config FILE` | read the config from FILE instead of auto-discovery |
+| `--no-config` | ignore discovered config and `--config`, use defaults |
+| `--exclude GLOB`, `--ignore GLOB` | skip matching files; repeatable, relative to the working directory |
 | `--format text` | `file:line:column: [severity] rule: message` (default) |
 | `--format json` | array of objects, one per finding |
 | `--format sarif` | SARIF 2.1.0 for GitHub code scanning |
@@ -60,8 +63,8 @@ comment text and a missing `---`. See [rules.md](rules.md).
 ```text
 yamlkit fmt [--indent N] [--layout block|flow|auto]
             [--quotes minimal|single|double] [--sort|--no-sort]
-            [--config FILE] [--no-config] [--check] [--diff|-d]
-            [--list-different|-l] [-w|--write] FILE...
+            [--config FILE] [--no-config] [--exclude GLOB]...
+            [--check] [--diff|-d] [--list-different|-l] [-w|--write] FILE...
 ```
 
 | Flag | Meaning |
@@ -75,8 +78,9 @@ yamlkit fmt [--indent N] [--layout block|flow|auto]
 | `--quotes double` | double-quote every string |
 | `--sort` | sort mapping keys |
 | `--no-sort` | keep key order even if the config file sorts |
-| `--config FILE` | read `format` options from FILE |
-| `--no-config` | ignore `yamlkit.yml` and `--config`, use defaults |
+| `--config FILE` | read the config from FILE instead of auto-discovery |
+| `--no-config` | ignore discovered config and `--config`, use defaults |
+| `--exclude GLOB`, `--ignore GLOB` | skip matching files; repeatable, relative to the working directory |
 | `--check` | print files that would change, exit `1` |
 | `--diff`, `-d` | print a unified diff of each file that would change, exit `1` |
 | `--list-different`, `-l` | print paths that would change, exit `1` |
@@ -113,6 +117,11 @@ exactly one value. Path segments containing `.`, `[`, `]`, spaces, quotes or
 backslashes are written in quotes; double-quoted keys accept `\n`, `\t`, `\r`,
 `\"` and `\\`. `$[""]` and `""` address an empty-string key. `--format` only
 accepts `yaml`, `json` and `raw`.
+
+`get` resolves aliases and YAML merge keys before selecting the path, so a key
+inherited through `<<: *defaults` or `<<: [*a, *b]` is readable. A quoted
+`"<<"` key stays a literal key. Explicit keys win over merged keys, and earlier
+sources in a merge sequence win over later ones.
 
 ## set
 
@@ -190,12 +199,15 @@ Default output is one line per change:
 documents differ, `0` when they are structurally equal.
 
 When either side is a stream, documents are compared by position and paths are
-prefixed with the index: `~ [1].kind: "Service" -> "Deployment"`.
+prefixed with the index: `~ [1].kind: "Service" -> "Deployment"`. Before
+comparison both sides are read with aliases and merge keys resolved, so a
+document with `<<` compares equal to the same document written out.
 
 ## check
 
 ```text
-yamlkit check --schema <schema.yaml> [--format text|json] <file...>
+yamlkit check --schema <schema.yaml> [--format text|json]
+              [--config FILE] [--no-config] [--exclude GLOB]... <file...>
 ```
 
 Validates documents against a JSON Schema subset: `type`, `enum`, `const`,
@@ -207,7 +219,10 @@ local `$ref` (`#/$defs/...`, `#/definitions/...`, `#`). Remote references are
 not fetched. Findings are printed as `file: $path: message`; exit `1` if any. `--format json` prints an array of `{"file","path","message"}` objects.
 
 Every document in a stream is validated. With more than one, the line reads
-`file: document[i]: $path: message`.
+`file: document[i]: $path: message`. Each document is resolved (aliases and
+merge keys) before validation, and ignore patterns from `yamlkit.yml` or
+`--exclude` apply; `--schema` and the active config file are not validated as
+data.
 
 ## gen
 
@@ -248,15 +263,20 @@ Prints the library version, which a test keeps in step with `moon.mod`.
 
 ## Configuration file
 
-`lint` and `fmt` read `yamlkit.yml` from the working directory when it exists,
-and `--config FILE` selects another file (and skips auto-discovery). One file
-can configure both commands:
+`lint`, `fmt` and `check` read `yamlkit.yml` from the working directory when it
+exists. If it is absent, they walk up parent directories looking for
+`yamlkit.yml`, `yamlkit.yaml`, `.yamlkit.yml` or `.yamlkit.yaml` (in that order
+within each directory) and use the nearest one. `--config FILE` selects another
+file (and skips auto-discovery); `--no-config` disables both. One file can
+configure all three commands:
 
 ```yaml
 max-line-length: 100
 rules:
   key-order: off
-  truthy: error
+  truthy:
+    level: error
+    check-keys: true
   line-length:
     level: warning
     max: 80
@@ -265,13 +285,15 @@ rules:
     max-start: 1
   hyphens:
     max-spaces-after: 2
-  truthy:
-    check-keys: true
 format:
   indent: 2
   layout: auto
   quotes: minimal
   sort: true
+ignore: |
+  vendor/
+  **/generated.yaml
+  !vendor/keep.yaml
 ```
 
 Under `rules`, a value is a severity (`off`, `info`, `warning`, `error`) or an
@@ -279,17 +301,35 @@ object with `level` plus the rule's options: `line-length` takes a positive
 integer `max`; `empty-lines` takes non-negative integers `max`, `max-start`,
 `max-end`; `hyphens` takes non-negative integer `max-spaces-after`; `truthy`
 takes boolean `check-keys` (default `true`, set `false` to skip keys like
-GitHub Actions `on:`). `true`
-keeps the default and `false` silences the rule. Unknown rule names are
-ignored, so a config written for a newer release still works. Under `format`,
-the keys match the `fmt` flags: `indent` (positive integer), `layout`
-(`auto`, `block` or `flow`), `quotes` (`minimal`, `single` or `double`) and
-`sort` (boolean). Command-line flags win over the file; `--no-config` ignores
-both the file and `--config`.
+GitHub Actions `on:`). `true` keeps the default and `false` silences the rule.
+Under `format`, the keys match the `fmt` flags: `indent` (positive integer),
+`layout` (`auto`, `block` or `flow`), `quotes` (`minimal`, `single` or
+`double`) and `sort` (boolean). Command-line flags win over the file;
+`--no-config` ignores both the file and `--config`.
 
-A config that is not valid YAML, a known key with the wrong type, an unknown
-severity name (for example `truthy: errorr`), an out-of-range option, an
-invalid `layout`/`quotes` or `indent` below 1 is reported on stderr with the
-field name and exits `2`; `lint` and `fmt` do not silently run with defaults.
-A `--config` path that cannot be read is also exit `2`; auto-discovered
-`yamlkit.yml` is only read when present.
+Top-level `ignore` and `exclude` accept a newline-separated string or a list of
+glob patterns, relative to the directory holding the config file:
+
+| Pattern | Matches |
+|---|---|
+| `vendor/` | a directory named `vendor` at any depth and everything below it |
+| `*.generated.yaml` | that file name at any depth |
+| `docs/*.yaml` | `docs/*.yaml` relative to the config directory |
+| `**/fixtures/*.yaml` | that shape at any depth, including `fixtures/x.yaml` |
+| `/top.yaml` | `top.yaml` only at the config directory root |
+| `file[0-9].yaml`, `?.yaml` | character class / one character |
+| `!keep.yaml` | re-includes an earlier match; the last matching pattern wins |
+
+`--exclude GLOB` (and its alias `--ignore GLOB`) can be repeated on `lint`,
+`fmt` and `check`; command-line patterns are relative to the working
+directory and are applied after config patterns, so a CLI `!pattern` can
+re-include a config-ignored file. The active config file is skipped when a
+directory is walked.
+
+A config that is not valid YAML, has an unknown top-level key, an unknown rule,
+an unknown rule option or `format` key, a wrong type, an unknown severity name
+(for example `truthy: errorr`), an out-of-range option, an invalid
+`layout`/`quotes`, an `indent` below 1, or a malformed `ignore`/`exclude` is
+reported on stderr with the field name and exits `2`; `lint`, `fmt` and `check`
+do not silently run with defaults. A `--config` path that cannot be read is
+also exit `2`; auto-discovered files are only read when present.

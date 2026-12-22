@@ -169,8 +169,25 @@ fn write_source(path : String, text : String) -> Bool {
 /// The result of reading one command's arguments.
 priv struct Opts {
   flags : Map[String, String]
+  multi : Map[String, Array[String]]
   positional : Array[String]
   problem : String?
+}
+
+///|
+/// Remember one occurrence of a valued option.  Single-valued options use the
+/// last occurrence; `--exclude` / `--ignore` read the full list via `values`.
+fn record_option(
+  flags : Map[String, String],
+  multi : Map[String, Array[String]],
+  name : String,
+  value : String,
+) -> Unit {
+  flags[name] = value
+  match multi.get(name) {
+    Some(list) => list.push(value)
+    None => multi[name] = [value]
+  }
 }
 
 ///|
@@ -191,6 +208,7 @@ fn parse_opts(
   known : Array[String],
 ) -> Opts {
   let flags : Map[String, String] = Map([])
+  let multi : Map[String, Array[String]] = Map([])
   let positional : Array[String] = []
   let mut problem : String? = None
   let mut i = 0
@@ -200,11 +218,11 @@ fn parse_opts(
       let (name, inline_value) = split_flag(a)
       if valued.contains(name) {
         match inline_value {
-          Some(value) => flags[name] = value
+          Some(value) => record_option(flags, multi, name, value)
           None =>
             if i + 1 < args.length() {
               i = i + 1
-              flags[name] = args[i]
+              record_option(flags, multi, name, args[i])
             } else {
               problem = Some("flag \{name} needs a value")
             }
@@ -219,7 +237,7 @@ fn parse_opts(
     }
     i = i + 1
   }
-  { flags, positional, problem, }
+  { flags, multi, positional, problem, }
 }
 
 ///|
@@ -230,6 +248,14 @@ fn Opts::has(self : Opts, name : String) -> Bool {
 ///|
 fn Opts::get(self : Opts, name : String) -> String {
   self.flags.get_or_default(name, "")
+}
+
+///|
+fn Opts::values(self : Opts, name : String) -> Array[String] {
+  match self.multi.get(name) {
+    Some(list) => list
+    None => []
+  }
 }
 
 ///|
@@ -374,6 +400,79 @@ fn apply_rule_config(
 }
 
 ///|
+/// Collect option keys that a rule accepts besides `level`.
+fn rule_accepts_option(rule : String, option : String) -> Bool {
+  if option == "level" {
+    return true
+  }
+  if rule == "line-length" {
+    return option == "max"
+  }
+  if rule == "empty-lines" {
+    return option == "max" || option == "max-start" || option == "max-end"
+  }
+  if rule == "hyphens" {
+    return option == "max-spaces-after"
+  }
+  if rule == "truthy" {
+    return option == "check-keys"
+  }
+  false
+}
+
+///|
+fn append_ignore_value(out : Array[String], value : @json.Json) -> Unit {
+  match value {
+    @json.Json::String(text) =>
+      for line in split_lines(text) {
+        let trimmed = line.trim()
+        if trimmed.length() > 0 {
+          out.push(trimmed.to_owned())
+        }
+      }
+    @json.Json::Array(items) =>
+      for item in items {
+        match item {
+          @json.Json::String(text) =>
+            if text.trim().length() > 0 {
+              out.push(text.trim().to_owned())
+            }
+          _ => ()
+        }
+      }
+    _ => ()
+  }
+}
+
+///|
+fn ignore_patterns_from_fields(
+  fields : Map[String, @json.Json],
+) -> Array[String] {
+  let out : Array[String] = []
+  match fields.get("ignore") {
+    Some(value) => append_ignore_value(out, value)
+    None => ()
+  }
+  match fields.get("exclude") {
+    Some(value) => append_ignore_value(out, value)
+    None => ()
+  }
+  out
+}
+
+///|
+/// Ignore patterns declared under top-level `ignore:` / `exclude:` in a
+/// configuration file.  `ignore` may be a newline-separated string (as in
+/// yamllint) or a list; `exclude` accepts either form too.
+pub fn ignore_patterns_from_yaml(text : String) -> Array[String] {
+  let value = @yaml.loads(text) catch { _ => return [] }
+  match value {
+    @json.Json::Object(fields) => ignore_patterns_from_fields(fields)
+    _ => []
+  }
+}
+
+///|
 /// Read `rules:` and `max-line-length:` from a YAML configuration file.
 pub fn config_from_yaml(text : String) -> LintConfig {
   let config = LintConfig::new()
@@ -394,6 +493,7 @@ pub fn config_from_yaml(text : String) -> LintConfig {
         }
         _ => ()
       }
+      config.ignore_patterns = ignore_patterns_from_fields(fields)
     }
     _ => ()
   }
@@ -451,6 +551,34 @@ pub fn config_error(text : String) -> String? {
   match value {
     @json.Json::Null => None
     @json.Json::Object(fields) => {
+      let allowed_top : Array[String] = [
+        "rules", "max-line-length", "format", "ignore", "exclude",
+      ]
+      for entry in fields.to_array() {
+        let (key, _) = entry
+        if !allowed_top.contains(key) {
+          return Some("unknown config key '\{key}'")
+        }
+      }
+      for key in ["ignore", "exclude"] {
+        match fields.get(key) {
+          None | Some(@json.Json::Null) | Some(@json.Json::String(_)) => ()
+          Some(@json.Json::Array(items)) => {
+            let mut i = 0
+            while i < items.length() {
+              match items[i] {
+                @json.Json::String(text) =>
+                  if text.trim().length() == 0 {
+                    return Some("\{key}[\{i}] must be a non-empty pattern")
+                  }
+                _ => return Some("\{key} must be a list of strings")
+              }
+              i = i + 1
+            }
+          }
+          Some(_) => return Some("\{key} must be a list of strings or a string")
+        }
+      }
       match fields.get("max-line-length") {
         None | Some(@json.Json::Null) => ()
         Some(@json.Json::Number(n, ..)) =>
@@ -465,7 +593,7 @@ pub fn config_error(text : String) -> String? {
           for entry in entries {
             let (name, rule_value) = entry
             if !known_rule_name(name) {
-              continue
+              return Some("unknown rule '\{name}'")
             }
             match rule_value {
               @json.Json::String(severity) =>
@@ -487,6 +615,12 @@ pub fn config_error(text : String) -> String? {
                     return Some(
                       "rule '\{name}'.level must be a severity string",
                     )
+                }
+                for option_entry in options.to_array() {
+                  let (option, _) = option_entry
+                  if !rule_accepts_option(name, option) {
+                    return Some("rule '\{name}' has unknown option '\{option}'")
+                  }
                 }
                 if name == "line-length" {
                   match checked_integer_option(options, "max", name, 1) {
@@ -535,6 +669,15 @@ pub fn config_error(text : String) -> String? {
       }
       match fields.get("format") {
         Some(@json.Json::Object(format)) => {
+          let allowed_format : Array[String] = [
+            "indent", "layout", "quotes", "sort",
+          ]
+          for entry in format.to_array() {
+            let (key, _) = entry
+            if !allowed_format.contains(key) {
+              return Some("format has unknown key '\{key}'")
+            }
+          }
           match format.get("indent") {
             None | Some(@json.Json::Null) => ()
             Some(@json.Json::Number(n, ..)) =>
@@ -624,23 +767,39 @@ pub fn format_options_from_yaml(text : String) -> FormatOptions {
 }
 
 ///|
+
+///|
+fn current_cwd() -> String {
+  match @env.current_dir() {
+    Some(dir) => normalize_path(dir)
+    None => "."
+  }
+}
+
+///|
 /// The config file a command should read: `--config FILE` when given, else
-/// `yamlkit.yml` in the working directory when it exists.  `None` means no
-/// config file was named or found.
+/// the nearest `yamlkit.yml` (or `.yaml` / dot-prefixed variant) walking up
+/// from the working directory.  `--no-config` disables discovery entirely.
 fn config_path(opts : Opts) -> String? {
   if opts.has("--no-config") {
     None
   } else if opts.has("--config") {
     Some(opts.get("--config"))
-  } else if @fs.path_exists("yamlkit.yml") {
-    Some("yamlkit.yml")
   } else {
-    None
+    discover_config_from(current_cwd())
   }
 }
 
 ///|
-fn load_config(opts : Opts) -> LintConfig? {
+/// The loaded configuration text plus the path it came from (`None` when no
+/// config file was found, which is valid and means defaults).
+priv struct ConfigText {
+  path : String?
+  text : String
+}
+
+///|
+fn read_config(opts : Opts) -> ConfigText? {
   match config_path(opts) {
     Some(path) =>
       match read_source(path) {
@@ -650,12 +809,78 @@ fn load_config(opts : Opts) -> LintConfig? {
               eprintln("\{program_name}: \{path}: \{message}")
               None
             }
-            None => Some(config_from_yaml(text))
+            None => Some({ path: Some(path), text, })
           }
         None => None
       }
-    None => Some(LintConfig::new())
+    None => Some({ path: None, text: "", })
   }
+}
+
+///|
+/// Patterns supplied on the command line, in order: all `--exclude` values,
+/// then all `--ignore` values (an alias for the same thing).
+fn cli_ignore_patterns(opts : Opts) -> Array[String] {
+  let out : Array[String] = []
+  for pattern in opts.values("--exclude") {
+    out.push(pattern)
+  }
+  for pattern in opts.values("--ignore") {
+    out.push(pattern)
+  }
+  out
+}
+
+///|
+/// Drop files matched by config `ignore` / `exclude` patterns or by
+/// `--exclude` / `--ignore`.  Config patterns are relative to the directory
+/// holding the config file; command-line patterns are relative to the working
+/// directory.  Config patterns are applied first, so a CLI `!pattern` can
+/// re-include a file the config ignored.
+fn filter_ignored(
+  files : Array[String],
+  config_patterns : Array[String],
+  config_file : String?,
+  cli_patterns : Array[String],
+) -> Array[String] {
+  let cwd = current_cwd()
+  let config_abs : String? = match config_file {
+    Some(path) => Some(absolute_path(path, cwd))
+    None => None
+  }
+  let config_base = match config_abs {
+    Some(path) =>
+      match parent_dir(path) {
+        Some(dir) => dir
+        None => cwd
+      }
+    None => cwd
+  }
+  let kept : Array[String] = []
+  for file in files {
+    let abs = absolute_path(file, cwd)
+    // The project's own `yamlkit.yml` is configuration, not a target: walking
+    // a directory should not lint or reformat the tool's config file.
+    let is_config = match config_abs {
+      Some(path) => abs == path
+      None => false
+    }
+    if is_config {
+      continue
+    }
+    if config_patterns.length() == 0 && cli_patterns.length() == 0 {
+      kept.push(file)
+      continue
+    }
+    let rel_config = relative_to(config_base, abs)
+    let rel_cwd = relative_to(cwd, abs)
+    let mut ignored = is_ignored(rel_config, config_patterns)
+    ignored = apply_ignore_patterns(ignored, rel_cwd, cli_patterns)
+    if !ignored {
+      kept.push(file)
+    }
+  }
+  kept
 }
 
 ///|
@@ -700,7 +925,9 @@ fn github_annotation(d : Diagnostic) -> String {
 fn cmd_lint(args : Array[String]) -> Int32 {
   let opts = parse_opts(
     args,
-    ["--config", "--format", "--max-severity", "--min-severity"],
+    [
+      "--config", "--format", "--max-severity", "--min-severity", "--exclude", "--ignore",
+    ],
     [
       "-q", "--quiet", "--strict", "--fix", "--list-files", "--no-config", "-h",
       "--help",
@@ -712,7 +939,7 @@ fn cmd_lint(args : Array[String]) -> Int32 {
   }
   if wants_help(opts) {
     print_out(
-      "Usage: yamlkit lint [--config FILE] [--no-config] [--format text|json|sarif|github] [--min-severity LEVEL] [--fix] [--list-files] [-q] FILE...",
+      "Usage: yamlkit lint [--config FILE] [--no-config] [--exclude GLOB]... [--format text|json|sarif|github] [--min-severity LEVEL] [--fix] [--list-files] [-q] FILE...",
     )
     return 0
   }
@@ -734,10 +961,21 @@ fn cmd_lint(args : Array[String]) -> Int32 {
   if opts.positional.length() == 0 {
     return fails("lint", "no files given")
   }
-  let files = expand_targets(opts.positional)
-  if files.length() == 0 {
+  let expanded = expand_targets(opts.positional)
+  if expanded.length() == 0 {
     return fails("lint", "no YAML files found")
   }
+  let data = match read_config(opts) {
+    Some(data) => data
+    None => return 2
+  }
+  let config = config_from_yaml(data.text)
+  let files = filter_ignored(
+    expanded,
+    config.ignore_patterns,
+    data.path,
+    cli_ignore_patterns(opts),
+  )
   if opts.has("--list-files") {
     for path in files {
       if !@fs.path_exists(path) {
@@ -747,10 +985,6 @@ fn cmd_lint(args : Array[String]) -> Int32 {
       println(path)
     }
     return 0
-  }
-  let config = match load_config(opts) {
-    Some(config) => config
-    None => return 2
   }
   if opts.has("-q") || opts.has("--quiet") {
     config.keep(Error)
@@ -820,7 +1054,7 @@ fn cmd_lint(args : Array[String]) -> Int32 {
 fn cmd_fmt(args : Array[String]) -> Int32 {
   let opts = parse_opts(
     args,
-    ["--indent", "--layout", "--quotes", "--config"],
+    ["--indent", "--layout", "--quotes", "--config", "--exclude", "--ignore"],
     [
       "--sort", "--no-sort", "--check", "-d", "--diff", "-l", "--list-different",
       "--no-config", "-w", "--write", "-h", "--help",
@@ -832,7 +1066,7 @@ fn cmd_fmt(args : Array[String]) -> Int32 {
   }
   if wants_help(opts) {
     print_out(
-      "Usage: yamlkit fmt [--indent N] [--layout block|flow|auto] [--quotes minimal|single|double] [--sort|--no-sort] [--config FILE] [--no-config] [--check] [--diff|-d] [--list-different|-l] [-w|--write] FILE...",
+      "Usage: yamlkit fmt [--indent N] [--layout block|flow|auto] [--quotes minimal|single|double] [--sort|--no-sort] [--config FILE] [--no-config] [--exclude GLOB]... [--check] [--diff|-d] [--list-different|-l] [-w|--write] FILE...",
     )
     return 0
   }
@@ -848,29 +1082,22 @@ fn cmd_fmt(args : Array[String]) -> Int32 {
   if opts.positional.length() == 0 {
     return fails("fmt", "no files given")
   }
-  let files = expand_targets(opts.positional)
-  if files.length() == 0 {
+  let expanded = expand_targets(opts.positional)
+  if expanded.length() == 0 {
     return fails("fmt", "no YAML files found")
   }
-  let configured = match config_path(opts) {
-    Some(path) =>
-      match read_source(path) {
-        Some(text) =>
-          match config_error(text) {
-            Some(message) => {
-              eprintln("\{program_name}: \{path}: \{message}")
-              None
-            }
-            None => Some(format_options_from_yaml(text))
-          }
-        None => None
-      }
-    None => Some(FormatOptions::new())
-  }
-  let configured = match configured {
-    Some(options) => options
+  let data = match read_config(opts) {
+    Some(data) => data
     None => return 2
   }
+  let configured = format_options_from_yaml(data.text)
+  let config_patterns = ignore_patterns_from_yaml(data.text)
+  let files = filter_ignored(
+    expanded,
+    config_patterns,
+    data.path,
+    cli_ignore_patterns(opts),
+  )
   let (indent, indent_error) = checked_int_option(
     opts,
     "--indent",
@@ -1441,14 +1668,18 @@ fn cmd_diff(args : Array[String]) -> Int32 {
 
 ///|
 fn cmd_check(args : Array[String]) -> Int32 {
-  let opts = parse_opts(args, ["--schema", "--format"], ["-h", "--help"])
+  let opts = parse_opts(
+    args,
+    ["--schema", "--format", "--config", "--exclude", "--ignore"],
+    ["--no-config", "-h", "--help"],
+  )
   match opts.problem {
     Some(p) => return fails("check", p)
     None => ()
   }
   if wants_help(opts) {
     print_out(
-      "Usage: yamlkit check --schema <schema.yaml> [--format text|json] <file...>",
+      "Usage: yamlkit check --schema <schema.yaml> [--format text|json] [--config FILE] [--no-config] [--exclude GLOB]... <file...>",
     )
     return 0
   }
@@ -1459,8 +1690,8 @@ fn cmd_check(args : Array[String]) -> Int32 {
   if opts.has("--schema") == false || opts.positional.length() == 0 {
     return fails("check", "--schema and at least one file are required")
   }
-  let files = expand_targets(opts.positional)
-  if files.length() == 0 {
+  let expanded = expand_targets(opts.positional)
+  if expanded.length() == 0 {
     return fails("check", "no YAML files found")
   }
   let schema_source = match read_source(opts.get("--schema")) {
@@ -1470,6 +1701,25 @@ fn cmd_check(args : Array[String]) -> Int32 {
   let schema = @yaml.loads(schema_source) catch {
     _ => return fails("check", "cannot parse the schema")
   }
+  let data = match read_config(opts) {
+    Some(data) => data
+    None => return 2
+  }
+  let filtered = filter_ignored(
+    expanded,
+    ignore_patterns_from_yaml(data.text),
+    data.path,
+    cli_ignore_patterns(opts),
+  )
+  // The schema named by --schema is a reference, not a document to validate.
+  let cwd = current_cwd()
+  let schema_file = absolute_path(opts.get("--schema"), cwd)
+  let files : Array[String] = []
+  for path in filtered {
+    if absolute_path(path, cwd) != schema_file {
+      files.push(path)
+    }
+  }
   let format = if opts.has("--format") { opts.get("--format") } else { "text" }
   let findings : Array[(String, String, String)] = []
   let mut errors = 0
@@ -1478,18 +1728,20 @@ fn cmd_check(args : Array[String]) -> Int32 {
       Some(source) => source
       None => return 2
     }
-    // Validate every document: `loads` would quietly check only the first.
-    let values = @yaml.loads_all(strip_bom(source)) catch {
+    // Validate every document and resolve anchors / merge keys first, so a
+    // schema sees the same values a reader does.
+    let documents = @yaml.parse_all(strip_bom(source)) catch {
       _ => {
         findings.push((path, "$", "cannot parse YAML"))
         errors = errors + 1
         continue
       }
     }
-    for i in 0..<values.length() {
-      let issues = validate_schema(values[i], schema)
+    for i in 0..<documents.length() {
+      let value = resolve_aliases(documents[i]).to_json()
+      let issues = validate_schema(value, schema)
       for issue in issues {
-        let shown = if values.length() > 1 {
+        let shown = if documents.length() > 1 {
           "document[\{i}]: \{issue.path}"
         } else {
           issue.path

@@ -545,3 +545,64 @@ test "schema: exclusive bounds, multipleOf, not and contains" {
   let lower = @yaml.loads("port: 0\nname: ok\ntags: [ok]\n")
   assert_eq(@yamlkit.validate_schema(lower, schema).length(), 1)
 }
+
+///|
+test "yaml: merge keys resolve for get, diff and check" {
+  let source = "defaults: &defaults\n  host: localhost\n  port: 1\nextra: &extra\n  port: 9\n  tls: true\ndev:\n  <<: *defaults\n  port: 2\nprod:\n  port: 3\n  <<: [*defaults, *extra]\nliteral:\n  \"<<\": kept\n"
+  let documents = @yamlkit.parse_documents(source)
+  let root = @yamlkit.resolve_aliases(documents[0])
+  assert_eq(
+    @yamlkit.get_path(root, @yamlkit.parse_path("dev.host")).unwrap().text,
+    "localhost",
+  )
+  assert_eq(
+    @yamlkit.get_path(root, @yamlkit.parse_path("dev.port")).unwrap().text,
+    "2",
+  )
+  // An explicit key wins even when it appears before the merge key.
+  assert_eq(
+    @yamlkit.get_path(root, @yamlkit.parse_path("prod.port")).unwrap().text,
+    "3",
+  )
+  // In a merge sequence, earlier sources win over later ones.
+  assert_eq(
+    @yamlkit.get_path(root, @yamlkit.parse_path("prod.host")).unwrap().text,
+    "localhost",
+  )
+  assert_eq(
+    @yamlkit.get_path(root, @yamlkit.parse_path("prod.tls")).unwrap().text,
+    "true",
+  )
+  // A quoted "<<" is an ordinary key.
+  assert_eq(
+    @yamlkit.get_path(root, @yamlkit.parse_path("literal.'<<'")).unwrap().text,
+    "kept",
+  )
+  let dev_json = @yamlkit.get_path(root, @yamlkit.parse_path("dev"))
+    .unwrap()
+    .to_json()
+    .stringify()
+  assert_true(dev_json.contains("\"host\":\"localhost\""))
+  assert_true(dev_json.contains("\"port\":2"))
+  assert_false(dev_json.contains("<<"))
+  // Formatting still writes the merge key and anchors as written.
+  let style = @yamlkit.default_style()
+  let formatted = @yamlkit.format_source(source, style)
+  assert_true(formatted.contains("<<: *defaults"))
+  assert_true(formatted.contains("\"<<\": kept"))
+  let resolved_before = @yamlkit.resolve_aliases(
+    @yamlkit.parse_documents(formatted)[0],
+  )
+  assert_eq(
+    @yamlkit.to_json_text(resolved_before, 2),
+    @yamlkit.to_json_text(root, 2),
+  )
+  // A non-mapping merge value is preserved instead of being dropped.
+  let odd = @yamlkit.resolve_aliases(
+    @yamlkit.parse_documents("m:\n  <<: 3\n  a: 1\n")[0],
+  )
+  assert_eq(
+    @yamlkit.get_path(odd, @yamlkit.parse_path("m.'<<'")).unwrap().text,
+    "3",
+  )
+}

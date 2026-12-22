@@ -9,8 +9,12 @@ set -uo pipefail
 if [ -n "${YAMLKIT:-}" ]; then
   yamlkit() { "$YAMLKIT" "$@"; }
 else
+  # Use the script's project path so the tool still runs when a check below
+  # changes into a temporary directory to exercise config discovery.
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+  repo_root="$(cd "$script_dir/.." && pwd)"
   yamlkit() {
-    moon run cmd/yamlkit --target "${YAMLKIT_TARGET:-wasm}" -- "$@"
+    moon run "$repo_root/cmd/yamlkit" --target "${YAMLKIT_TARGET:-wasm}" -- "$@"
   }
 fi
 
@@ -192,6 +196,27 @@ expect 0 yamlkit set 'root."a: b"' v "$tmp/newkey.yaml" -i
 contains "v" yamlkit get 'root."a: b"' "$tmp/newkey.yaml"
 printf -- '# top\n---\na: 1\n' > "$tmp/rootset.yaml"
 contains "# top" yamlkit set '$' '{b: 2}' "$tmp/rootset.yaml"
+
+# merge keys resolve for read/check, and quoting "<<" keeps it literal
+printf -- 'base: &b\n  port: 80\nservice:\n  <<: *b\n  name: web\n' > "$tmp/merge-keys.yaml"
+contains "80" yamlkit get service.port "$tmp/merge-keys.yaml" --raw
+printf 'type: object\nrequired: [service]\nproperties:\n  service:\n    type: object\n    required: [port]\n    properties:\n      port: { type: integer }\n' > "$tmp/merge-schema.yaml"
+expect 0 yamlkit check --schema "$tmp/merge-schema.yaml" "$tmp/merge-keys.yaml"
+
+# config discovery walks up, ignore patterns filter, unknown keys are errors
+mkdir -p "$tmp/proj/keep" "$tmp/proj/vendor" "$tmp/proj/sub"
+printf -- '---\nignore: |\n  vendor/\n  **/skip.yaml\n' > "$tmp/proj/yamlkit.yml"
+printf -- '---\nname: ok\n' > "$tmp/proj/keep/ok.yaml"
+printf -- 'flag:    yes\n' > "$tmp/proj/vendor/bad.yaml"
+printf -- 'flag:    yes\n' > "$tmp/proj/sub/skip.yaml"
+printf -- 'flag:    yes\n' > "$tmp/proj/vendor/fmt.yaml"
+expect 1 yamlkit lint "$tmp/proj"
+if ! (cd "$tmp/proj" && yamlkit lint .); then fail "upward config discovery did not ignore files"; fi
+if ! (cd "$tmp/proj/sub" && yamlkit lint .); then fail "config was not found from a subdirectory"; fi
+if ! (cd "$tmp/proj" && yamlkit fmt --check .); then fail "fmt did not apply config ignore patterns"; fi
+expect 0 yamlkit lint --exclude vendor/ --exclude sub/ "$tmp/proj"
+printf 'rulez:\n  truthy: off\n' > "$tmp/unknown-config.yml"
+expect 2 yamlkit lint --config "$tmp/unknown-config.yml" examples/messy.yaml
 
 # a symlink is never rewritten in place, and directory walks skip links
 printf -- '---\nb: 2\na: 1\n' > "$tmp/symlink-target.yaml"

@@ -2,5 +2,6 @@ import {
   "moonbitstack/moonyaml" @yaml,
   "moonbit-community/yaml" @yamlc,
   "moonbitlang/core/json",
+  "moonbitlang/core/env",
   "moonbitlang/x/fs",
 }

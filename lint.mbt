@@ -63,6 +63,7 @@ pub(all) struct LintConfig {
   mut empty_lines_max_end : Int32
   mut hyphens_max_spaces : Int32
   mut truthy_check_keys : Bool
+  mut ignore_patterns : Array[String]
 }
 
 ///|
@@ -80,6 +81,7 @@ pub fn LintConfig::new() -> LintConfig {
     empty_lines_max_end: 0,
     hyphens_max_spaces: 1,
     truthy_check_keys: true,
+    ignore_patterns: [],
   }
 }
 

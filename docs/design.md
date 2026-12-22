@@ -68,7 +68,8 @@ than hidden.
 | `unidiff.mbt` | line split, LCS edit script, unified diff for `fmt --diff` | core |
 | `lint.mbt` | rule catalog, event-stream walker, text rules, `fix_source` | `community/yaml` |
 | `path.mbt` | path grammar: keys, indexes, quoted keys, `*`, `$` | core |
-| `node_ops.mbt` | `select/get/set/unset`, `merge`, `diff`, stats, JSON projection, alias resolution | `moonyaml` |
+| `node_ops.mbt` | `select/get/set/unset`, `merge`, `diff`, stats, JSON projection, alias and merge-key resolution | `moonyaml` |
+| `ignore.mbt` | path normalisation, glob matching, ignore-pattern decisions, config discovery | core, `x/fs` |
 | `format.mbt` | normalising rewrite of a tree, stream assembly | `moonyaml` |
 | `comment.mbt` | reattaches standalone comments to the nodes they describe | `moonyaml`, `community/yaml` |
 | `order.mbt` | lexicographic string order | core |
@@ -267,17 +268,53 @@ into CI logs and patches.
 
 ### Configuration precedence
 
-`lint` and `fmt` call `config_path`: `--no-config` turns configuration off;
-otherwise `--config FILE` wins; otherwise `yamlkit.yml` is used if it exists
-in the working directory; otherwise defaults apply. An explicit missing
-`--config` is exit `2`, while an absent auto-discovered file is not an error.
-The file is checked with `config_error` before it is applied: invalid YAML or
-a wrong type for a known key (`rules`, `format`, `max-line-length`, and the
-known `format` fields) is exit `2` with the field name, because silently
-ignoring a misspelt setting is how a CI check ends up doing nothing. Unknown
-rule names stay ignored for forward compatibility. For `fmt`, flags override
-the file one field at a time, and `--no-sort` exists so `format.sort: true`
-can be turned off for one invocation.
+`lint`, `fmt` and `check` call `config_path`: `--no-config` turns configuration
+off; otherwise `--config FILE` wins; otherwise `discover_config_from` walks
+from the current working directory to the filesystem root looking for
+`yamlkit.yml`, `yamlkit.yaml`, `.yamlkit.yml`, `.yamlkit.yaml` in each
+directory; otherwise defaults apply. Discovery uses only the filesystem and
+the lexical path helpers in `ignore.mbt` (no environment-variable config
+lookup), so behavior is the same on Windows, macOS and Linux. An explicit
+missing `--config` is exit `2`, while an absent auto-discovered file is not an
+error. Discovery starts at the working directory rather than per target file:
+a single invocation applies one config, which keeps `lint`, `fmt` and `check`
+consistent for every file in the run. Passing a directory from elsewhere needs
+`--config` or running the command from inside that project.
+
+The file is checked with `config_error` before it is applied. Invalid YAML,
+unknown top-level keys, unknown rules, unknown rule options or `format` keys,
+wrong types, invalid severities, out-of-range options and malformed
+`ignore`/`exclude` values are exit `2` with the field name. This is strict on
+purpose: silently ignoring a misspelt `rulez:` or `maxx:` is how a CI check
+ends up doing nothing. For `fmt`, flags override the file one field at a time,
+and `--no-sort` exists so `format.sort: true` can be turned off for one
+invocation.
+
+### Ignore matching
+
+`ignore` / `exclude` in the config and repeatable `--exclude` / `--ignore`
+flags are compiled by `ignore.mbt` into a small glob language and matched
+against a forward-slash path relative to the pattern's base (the config file's
+directory for config patterns, the working directory for CLI patterns).
+Matching is a dynamic-programming pass per token, so `**` cannot backtrack
+exponentially on adversarial patterns. A pattern without `/` matches any path
+segment; a slash anchors it; a trailing `/` turns it into a directory prefix;
+`!` re-includes; the last matching pattern wins. Config patterns run first and
+CLI patterns after, so the command line can override the file. The active
+config file itself and the `check --schema` file are excluded from the walk
+even without an explicit pattern.
+
+### Merge keys
+
+`resolve_aliases` runs for reads (`get`, `diff`, `check`, `gen` and JSON
+conversion). After expanding aliases within the alias budget it applies plain
+`<<` keys: a mapping value contributes its keys, a sequence contributes its
+mapping elements in order, explicit keys always win, and earlier sequence
+sources win over later ones. A quoted `"<<"` is an ordinary key; a non-mapping
+`<<` value is kept rather than dropped. `fmt` and edits do not call this pass,
+so anchors and `<<` are written back exactly as the author wrote them. This is
+a deliberate slice of YAML 1.1: merge keys are common in deployment configs,
+while other 1.1-only coercions are left alone.
 
 ### Untrusted input and safe writes
 
@@ -309,7 +346,8 @@ block scalars.
 |---|---|
 | `yamlkit_test.mbt` | every rule, block-scalar exemption, CRLF, paths, all mutations, merge, diff, formatting + idempotency + ordering, comments, multi-document editing, aliases, schema, codegen, renderers, unified diff, format config |
 | `conformance_test.mbt` | semantic preservation and idempotency over a YAML-shape corpus, flow layout with block scalars/comments/commas, comments inside multi-line flow collections, trailing-comment placement, block-scalar line ranges, schema null/Unicode/bound/not/contains corners, truthy keys and check-keys, unified-diff missing newline, path escaping, codegen collisions/top-level lists, wildcard edits, JSON control escaping, per-rule config and config errors |
-| `cli_wbtest.mbt` | `run` with real argument arrays: exit codes and the files it writes, including `--document`, multi-document safety, `fmt --diff`/`-l`/`--config`/`--no-config`, invalid config, GitHub annotations and `--list-files` |
+| `cli_wbtest.mbt` | `run` with real argument arrays: exit codes and the files it writes, including `--document`, multi-document safety, `fmt --diff`/`-l`/`--config`/`--no-config`, ignore filtering and `--exclude` on lint/fmt/check, merge keys in get/check, unknown config keys, GitHub annotations and `--list-files` |
+| `ignore_wbtest.mbt` | path normalisation/parent/relative helpers, glob star/double-star/classes, ignore anchoring/directories/negation, config validation and upward discovery |
 | `README.mbt.md` | the example in the README actually compiles and passes |
 | `scripts/smoke.sh` | the same commands against a real binary, in a shell, including symlink refusal |
 
@@ -329,6 +367,13 @@ tools test; the current numbers are in the README.
 - A comment inside a multi-line flow collection is moved above the enclosing
   key/collection, not kept inside the flow.
 - A comment after the last node of a document survives `fmt` but not an edit.
+- Config discovery starts from the working directory, so one invocation uses
+  one config for all targets; use `--config` or run from inside the target
+  project for a nested config.
+- Ignore patterns are evaluated per file path; they do not prune directories
+  during the walk (symlinks and VCS/build directories are skipped there).
+- Only YAML 1.1 merge keys (`<<`) are interpreted; the rest of the 1.1 schema
+  is not applied.
 - There is no input-size or timeout limit; parser memory and depth remain the
   upstream libraries' responsibility.
 - In-place writes are not atomic (no rename in `moonbitlang/x/fs`).

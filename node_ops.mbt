@@ -110,9 +110,90 @@ fn keep_meta(new_node : @yaml.Node, old : @yaml.Node) -> @yaml.Node {
 }
 
 ///|
+/// A plain `<<` key is the YAML 1.1 merge key.  Quoted `"<<"` is an ordinary
+/// string key and must stay untouched.
+fn is_merge_key(node : @yaml.Node) -> Bool {
+  match node.kind {
+    @yaml.Kind::Str(s) =>
+      if s != "<<" {
+        false
+      } else {
+        match node.style {
+          @yaml.ScalarStyle::Plain => true
+          _ => false
+        }
+      }
+    _ => false
+  }
+}
+
+///|
+/// Apply YAML merge keys (`<<: *defaults` and `<<: [*a, *b]`) to a mapping
+/// whose aliases have already been expanded.  Explicit keys always win over
+/// merged ones; in a sequence of sources earlier sources win over later ones.
+/// A `<<` whose value is not a mapping (or sequence of mappings) is kept as a
+/// normal key rather than silently dropped.
+fn apply_merge_keys(
+  pairs : Array[(@yaml.Node, @yaml.Node)],
+) -> Array[(@yaml.Node, @yaml.Node)] {
+  let explicit : Array[(@yaml.Node, @yaml.Node)] = []
+  let sources : Array[Array[(@yaml.Node, @yaml.Node)]] = []
+  let mut merged_any = false
+  for pair in pairs {
+    let (key, value) = pair
+    if is_merge_key(key) {
+      match value.kind {
+        @yaml.Kind::Mapping(source) => {
+          merged_any = true
+          sources.push(source)
+        }
+        @yaml.Kind::Sequence(items) => {
+          let found : Array[Array[(@yaml.Node, @yaml.Node)]] = []
+          for item in items {
+            match item.kind {
+              @yaml.Kind::Mapping(source) => found.push(source)
+              _ => ()
+            }
+          }
+          if found.length() > 0 {
+            merged_any = true
+            for source in found {
+              sources.push(source)
+            }
+          } else {
+            explicit.push(pair)
+          }
+        }
+        _ => explicit.push(pair)
+      }
+    } else {
+      explicit.push(pair)
+    }
+  }
+  if !merged_any {
+    return pairs
+  }
+  let out : Array[(@yaml.Node, @yaml.Node)] = []
+  for pair in explicit {
+    out.push(pair)
+  }
+  for source in sources {
+    for pair in source {
+      let (key, _) = pair
+      if find_pair(out, key_text(key)) is None {
+        out.push(pair)
+      }
+    }
+  }
+  out
+}
+
+///|
 /// Replace every alias with the value its anchor names.  JSON has no aliases,
 /// so `get --json`, `diff` and `gen` resolve them first; `fmt` and `set` do
-/// not, because they must write the `&`/`*` back exactly as written.
+/// not, because they must write the `&`/`*` back exactly as written.  Merge
+/// keys (`<<`) are applied at the same time, so readers and `check` see the
+/// keys a YAML 1.1 reader sees.
 ///
 /// A reference cycle (YAML forbids one, a broken document might contain one)
 /// stops with a null placeholder instead of looping.  Expansion is also
@@ -274,12 +355,14 @@ fn expand_aliases(
       if alias_depth > 0 && budget.remaining > 0 {
         budget.remaining = budget.remaining - 1
       }
-      let out : Array[(@yaml.Node, @yaml.Node)] = []
+      let expanded : Array[(@yaml.Node, @yaml.Node)] = []
       for pair in pairs {
         let (k, v) = pair
-        out.push((k, expand_aliases(v, anchors, visiting, alias_depth, budget)))
+        expanded.push(
+          (k, expand_aliases(v, anchors, visiting, alias_depth, budget)),
+        )
       }
-      with_kind(node, @yaml.Kind::Mapping(out))
+      with_kind(node, @yaml.Kind::Mapping(apply_merge_keys(expanded)))
     }
     @yaml.Kind::Sequence(items) => {
       if alias_depth > 0 && budget.remaining > 0 {
