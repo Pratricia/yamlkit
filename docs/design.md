@@ -74,7 +74,9 @@ than hidden.
 | `comment.mbt` | reattaches standalone comments to the nodes they describe | `moonyaml`, `community/yaml` |
 | `order.mbt` | lexicographic string order | core |
 | `stream.mbt` | parse/emit/replace documents in a multi-document stream | `moonyaml` |
-| `schema.mbt` | JSON Schema subset over `@json.Json` | core `json` |
+| `schema.mbt` | JSON Schema subset over `@json.Json` | core `json`, `regex.mbt`, `schema_format.mbt` |
+| `regex.mbt` | Thompson-NFA regex engine for `pattern` / `patternProperties` | core |
+| `schema_format.mbt` | `format` validators (email, uri, date/time, ip, host, uuid) | core |
 | `gen.mbt` | MoonBit struct inference from a sample tree | `moonyaml` |
 | `cli.mbt` | argument parsing, subcommands, `yamlkit.yml` parsing and validation, output renderers (text/JSON/SARIF/GitHub), symlink-safe writes, exit codes | all of the above |
 | `cmd/yamlkit/main.mbt` | `@env.args()` → `run` → `@env.exit` | `cli.mbt` |
@@ -248,6 +250,45 @@ newline, carriage return and tab.
 `truthy` checks both keys and values by default; `truthy.check-keys: false`
 restores the old value-only behavior for files that use unquoted `on:` keys.
 
+### Schema patterns and formats
+
+`pattern`, `patternProperties` and `propertyNames` are evaluated in `regex.mbt`
+instead of a third-party regex dependency. The parser builds a small AST
+(literals, `.`, anchors, classes/ranges, escapes, `\d`/`\w`/`\s`, groups,
+alternation, bounded/unbounded repetition) and compiles it to a Thompson NFA in
+`regex_compile_node`. Quantifiers above 1000 and programs above 50,000
+instructions are rejected at compile time, so nested counted repetitions such
+as `(a{1000}){1000}` fail cleanly instead of allocating. `regex_matches`
+simulates a set of active states and injects the start state at each text
+position (unanchored search), which is O(text length × program size) and has no
+backtracking stack, so classic catastrophic shapes like `^(a+)+$` stay linear.
+Unsupported constructs (lookarounds, backreferences, inline flags) make the
+schema pattern invalid, and `validate_schema` reports that as a finding rather
+than silently treating the value as valid. `propertyNames` validates every key
+as a string; `patternProperties` runs each matching subschema and counts as
+known for `additionalProperties`, which only fires when neither `properties`
+nor any matching pattern covers a key.
+
+Format helpers live in `schema_format.mbt`: `email`, `uri`,
+`date`, `time`, `date-time`, `ipv4`, `ipv6`, `hostname` and `uuid`. They parse
+characters directly (no regex dependency, no locale), validate calendar dates
+including leap years and RFC 3339 offsets, reject non-ASCII in byte-oriented
+addresses before slicing, and treat unknown format names as annotations. The
+JSON Schema `format` keyword is annotation-only in several drafts, so rejecting
+unknown names would make valid schemas fail; the known set is checked
+practically and documented in `docs/cli.md`.
+
+### Alias-safe array de-duping
+
+`merge --append-arrays` compares items with `node_structurally_equal` rather
+than `Node::to_json`. JSON conversion of a raw tree can follow anchors inside
+an item; a chained anchor item could therefore expand for a long time during a
+simple duplicate check. Structural equality compares kinds, scalars, alias
+names, sequences and mappings (order-independent for mappings) directly and
+never expands aliases. CLI numeric options are bounded as well: `--indent`
+must be 1–1000 (or 0–1000 for JSON output) and `parse_int_strict` rejects
+magnitudes that would wrap Int32 before allocation.
+
 ### Diagnostics
 
 `file:line:column: [severity] rule: message` is the text form; the JSON, SARIF
@@ -345,9 +386,10 @@ block scalars.
 | Group | What it pins down |
 |---|---|
 | `yamlkit_test.mbt` | every rule, block-scalar exemption, CRLF, paths, all mutations, merge, diff, formatting + idempotency + ordering, comments, multi-document editing, aliases, schema, codegen, renderers, unified diff, format config |
-| `conformance_test.mbt` | semantic preservation and idempotency over a YAML-shape corpus, flow layout with block scalars/comments/commas, comments inside multi-line flow collections, trailing-comment placement, block-scalar line ranges, schema null/Unicode/bound/not/contains corners, truthy keys and check-keys, unified-diff missing newline, path escaping, codegen collisions/top-level lists, wildcard edits, JSON control escaping, per-rule config and config errors |
-| `cli_wbtest.mbt` | `run` with real argument arrays: exit codes and the files it writes, including `--document`, multi-document safety, `fmt --diff`/`-l`/`--config`/`--no-config`, ignore filtering and `--exclude` on lint/fmt/check, merge keys in get/check, unknown config keys, GitHub annotations and `--list-files` |
-| `ignore_wbtest.mbt` | path normalisation/parent/relative helpers, glob star/double-star/classes, ignore anchoring/directories/negation, config validation and upward discovery |
+| `conformance_test.mbt` | semantic preservation and idempotency over a YAML-shape corpus, flow layout with block scalars/comments/commas, comments inside multi-line flow collections, trailing-comment placement, block-scalar line ranges, schema null/Unicode/bound/not/contains corners, schema pattern/format/patternProperties/propertyNames, truthy keys and check-keys, alias-safe array merge de-duping, YAML merge keys, unified-diff missing newline, path escaping, codegen collisions/top-level lists, wildcard edits, JSON control escaping, per-rule config and config errors |
+| `cli_wbtest.mbt` | `run` with real argument arrays: exit codes and the files it writes, including `--document`, multi-document safety, `fmt --diff`/`-l`/`--config`/`--no-config`, boolean-flag inline values, `--` end-of-options, bounded numeric options, ignore filtering and `--exclude` on lint/fmt/check, merge keys in get/check, unknown config keys, GitHub annotations and `--list-files` |
+| `ignore_wbtest.mbt` | path normalisation/parent/relative helpers, glob star/double-star/classes, ignore anchoring/directories/negation, config validation and upward discovery, numeric config range checks |
+| `regex_wbtest.mbt` | regex literals/anchors/search, classes and escapes, groups/alternation/quantifiers, invalid pattern rejection and linear behavior on hostile backtracking shapes |
 | `README.mbt.md` | the example in the README actually compiles and passes |
 | `scripts/smoke.sh` | the same commands against a real binary, in a shell, including symlink refusal |
 
@@ -357,7 +399,9 @@ tools test; the current numbers are in the README.
 
 ## Deliberate limits
 
-- Schema support is a subset. Full JSON Schema is a project of its own.
+- Schema support is a subset. Full JSON Schema is a project of its own; the
+  regex subset has no lookarounds/backreferences, quantifiers above 1000 are
+  rejected, and `format` checks a practical set of common formats.
 - `gen` emits one struct per mapping shape; it does not unify shapes seen in
   different branches of a sequence.
 - Lint cannot type-check (`port: "not a number"`); that is `check --schema`.

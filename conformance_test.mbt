@@ -547,6 +547,145 @@ test "schema: exclusive bounds, multipleOf, not and contains" {
 }
 
 ///|
+test "schema: format validators and unknown formats" {
+  let cases : Array[(String, String, Bool)] = [
+    ("email", "user+tag@example.co.uk", true),
+    ("email", "a@b", false),
+    ("email", "a..b@example.com", false),
+    ("date", "2024-02-29", true),
+    ("date", "2023-02-29", false),
+    ("date", "2024-13-01", false),
+    ("time", "23:59:60Z", true),
+    ("time", "24:00:00Z", false),
+    ("time", "12:00:00", false),
+    ("time", "12:00:00-05:30", true),
+    ("date-time", "2024-02-29T12:30:45.123+08:00", true),
+    ("date-time", "2024-02-29 12:30:45Z", true),
+    ("date-time", "2024-02-30T12:30:45Z", false),
+    ("ipv4", "0.0.0.0", true),
+    ("ipv4", "255.255.255.255", true),
+    ("ipv4", "256.1.1.1", false),
+    ("ipv4", "01.2.3.4", false),
+    ("ipv6", "::1", true),
+    ("ipv6", "2001:db8::1", true),
+    ("ipv6", "::ffff:192.0.2.128", true),
+    ("ipv6", "2001:db8:::1", false),
+    ("ipv6", "1:2:3:4:5:6:7:8:9", false),
+    ("ipv6", "1:2:3:4:5:6:7", false),
+    ("ipv6", "é::1", false),
+    ("hostname", "api.example.com", true),
+    ("hostname", "-bad.example.com", false),
+    ("uuid", "123e4567-e89b-12d3-a456-426614174000", true),
+    ("uuid", "123e4567-e89b-12d3-a456-42661417400g", false),
+    ("uri", "https://example.com/a?b=1#c", true),
+    ("uri", "urn:isbn:0451450523", true),
+    ("uri", "not a uri", false),
+    ("uri", "1http://x", false),
+  ]
+  for entry in cases {
+    let (format, value, valid) = entry
+    let schema = @yaml.loads(
+      "type: object\nproperties:\n  v:\n    type: string\n    format: " + format,
+    )
+    let document = @yaml.loads("v: '" + value + "'")
+    let issues = @yamlkit.validate_schema(document, schema)
+    if valid {
+      assert_eq(issues.length(), 0)
+    } else {
+      assert_eq(issues.length(), 1)
+      assert_true(issues[0].message.contains(format))
+    }
+  }
+  // Unknown formats are annotations, not failures.
+  let unknown = @yaml.loads("type: string\nformat: made-up")
+  assert_eq(
+    @yamlkit.validate_schema(@yaml.loads("'anything'"), unknown).length(),
+    0,
+  )
+}
+
+///|
+test "schema: pattern, patternProperties and propertyNames" {
+  let schema = @yaml.loads(
+    "type: object\npropertyNames:\n  pattern: '^[a-z][a-z0-9-]*$'\npatternProperties:\n  '^x-':\n    type: string\n    pattern: '^[a-z]+$'\n  '^n-':\n    type: integer\nadditionalProperties: false\nproperties:\n  name:\n    type: string\n    format: email\n  site:\n    type: string\n    format: uri\n  day:\n    type: string\n    format: date\n  stamp:\n    type: string\n    format: date-time\n  ip:\n    type: string\n    format: ipv4\n  ip6:\n    type: string\n    format: ipv6\n  host:\n    type: string\n    format: hostname\n  id:\n    type: string\n    format: uuid\n  clock:\n    type: string\n    format: time\n",
+  )
+  let good = @yaml.loads(
+    "name: 'user@example.com'\nsite: 'https://example.com/a?b=1'\nday: '2024-02-29'\nstamp: '2024-02-29T12:30:45Z'\nip: '192.168.0.1'\nip6: '2001:db8::1'\nhost: 'api.example.com'\nid: '123e4567-e89b-12d3-a456-426614174000'\nclock: '12:30:45.5+08:00'\nx-env: 'production'\nn-retries: 3\n",
+  )
+  assert_eq(@yamlkit.validate_schema(good, schema).length(), 0)
+  let bad = @yaml.loads(
+    "name: 'not-an-email'\nsite: 'not a uri'\nday: '2023-02-29'\nstamp: '2024-02-29 12:30:45'\nip: '256.1.1.1'\nip6: '2001:db8:::1'\nhost: '-bad-.example.com'\nid: 'not-a-uuid'\nclock: '25:00:00Z'\nx-env: 'Bad123'\nn-retries: 'nope'\n",
+  )
+  let issues = @yamlkit.validate_schema(bad, schema)
+  assert_eq(issues.length(), 11)
+  let joined = StringBuilder()
+  for issue in issues {
+    joined.write_string(issue.message)
+    joined.write_char('\n')
+  }
+  let text = joined.to_string()
+  assert_true(text.contains("not a valid email"))
+  assert_true(text.contains("not a valid date-time"))
+  assert_true(text.contains("string does not match pattern '^[a-z]+$'"))
+  assert_true(text.contains("expected integer"))
+  // propertyNames checks every key, independently of additionalProperties.
+  let names_schema = @yaml.loads(
+    "type: object\npropertyNames:\n  pattern: '^[a-z]+$'\n",
+  )
+  let bad_name = @yamlkit.validate_schema(
+    @yaml.loads("Good: 1\n"),
+    names_schema,
+  )
+  assert_eq(bad_name.length(), 1)
+  assert_true(bad_name[0].message.contains("does not match pattern"))
+  // An invalid regex in the schema is reported instead of silently ignored.
+  let invalid = @yaml.loads("type: string\npattern: '['\n")
+  let invalid_issues = @yamlkit.validate_schema(@yaml.loads("'abc'"), invalid)
+  assert_eq(invalid_issues.length(), 1)
+  assert_true(
+    invalid_issues[0].message.contains("not a valid regular expression"),
+  )
+}
+
+///|
+test "merge: append arrays compares structurally without expanding aliases" {
+  let base = @yamlkit.parse_documents(
+      "items:\n  - {a: 1, b: 2}\n  - {a: 3}\n  - &x [1, 2]\n",
+    )[0]
+  let overlay = @yamlkit.parse_documents(
+      "items:\n  - {b: 2, a: 1}\n  - {a: 4}\n  - [1, 2]\n",
+    )[0]
+  let merged = @yamlkit.merge_nodes(base, overlay, true)
+  match @yamlkit.get_path(merged, @yamlkit.parse_path("items")) {
+    Some(items) =>
+      match items.kind {
+        @yaml.Kind::Sequence(values) => assert_eq(values.length(), 4)
+        _ => abort("items is not a sequence")
+      }
+    None => abort("items missing")
+  }
+  // An item with chained anchors is compared by structure, not by expanding
+  // every alias through the anchor map.
+  let bomb_source = "items:\n  - a: &a [x, x, x, x, x, x, x, x, x, x]\n    b: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]\n    c: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]\n    d: &d [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]\n"
+  let bomb_a = @yamlkit.parse_documents(bomb_source)[0]
+  let bomb_b = @yamlkit.parse_documents(bomb_source)[0]
+  let merged_bomb = @yamlkit.merge_nodes(
+    @yamlkit.parse_documents("items: []\n")[0],
+    bomb_a,
+    true,
+  )
+  let merged_bomb = @yamlkit.merge_nodes(merged_bomb, bomb_b, true)
+  match @yamlkit.get_path(merged_bomb, @yamlkit.parse_path("items")) {
+    Some(items) =>
+      match items.kind {
+        @yaml.Kind::Sequence(values) => assert_eq(values.length(), 1)
+        _ => abort("items is not a sequence")
+      }
+    None => abort("items missing")
+  }
+}
+
+///|
 test "yaml: merge keys resolve for get, diff and check" {
   let source = "defaults: &defaults\n  host: localhost\n  port: 1\nextra: &extra\n  port: 9\n  tls: true\ndev:\n  <<: *defaults\n  port: 2\nprod:\n  port: 3\n  <<: [*defaults, *extra]\nliteral:\n  \"<<\": kept\n"
   let documents = @yamlkit.parse_documents(source)

@@ -437,6 +437,32 @@ test "cli: --no-config disables an explicit config for lint" {
 }
 
 ///|
+test "cli: boolean flags reject inline values and -- ends option parsing" {
+  assert_eq(run(["lint", "--fix=yes", "examples/deployment.yaml"]), 2)
+  assert_eq(run(["fmt", "--sort=false", "examples/deployment.yaml"]), 2)
+  let opts = parse_opts(["--", "-dash.yaml"], [], [])
+  assert_true(opts.problem is None)
+  assert_eq(opts.positional.length(), 1)
+  assert_eq(opts.positional[0], "-dash.yaml")
+  let bogus = parse_opts(["--exclude=a", "--exclude=b"], ["--exclude"], [])
+  assert_eq(bogus.values("--exclude").length(), 2)
+}
+
+///|
+test "cli: oversized option numbers are rejected instead of wrapping" {
+  assert_eq(
+    run(["fmt", "--indent", "99999999999999", "examples/deployment.yaml"]),
+    2,
+  )
+  assert_eq(run(["fmt", "--indent", "1001", "examples/deployment.yaml"]), 2)
+  assert_eq(run(["get", "server", "examples/base.yaml", "--indent", "1001"]), 2)
+  assert_eq(
+    run(["get", "server", "examples/base.yaml", "--document", "99999999999999"]),
+    2,
+  )
+}
+
+///|
 test "cli: invalid option values are usage errors" {
   let dir = scratch_dir()
   let target = "\{dir}/opts.yaml"

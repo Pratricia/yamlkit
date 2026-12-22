@@ -353,6 +353,33 @@ fn validate_at(
           }
         _ => ()
       }
+      match rules.get("pattern") {
+        Some(@json.Json::String(pattern)) =>
+          match compile_regex(pattern) {
+            Some(program) =>
+              if !regex_matches(program, s) {
+                issue(
+                  issues,
+                  path,
+                  "string does not match pattern '\{pattern}'",
+                )
+              }
+            None =>
+              issue(
+                issues,
+                path,
+                "schema pattern '\{pattern}' is not a valid regular expression",
+              )
+          }
+        _ => ()
+      }
+      match rules.get("format") {
+        Some(@json.Json::String(format)) =>
+          if !schema_format_matches(format, s) {
+            issue(issues, path, "string is not a valid \{format}")
+          }
+        _ => ()
+      }
     }
     @json.Json::Array(items) => {
       match rules.get("minItems") {
@@ -458,6 +485,21 @@ fn validate_at(
           }
         _ => ()
       }
+      match rules.get("propertyNames") {
+        Some(name_schema) =>
+          for entry in fields.to_array() {
+            let (name, _) = entry
+            validate_at(
+              @json.Json::string(name),
+              name_schema,
+              root,
+              path_of(path, name),
+              issues,
+              depth + 1,
+            )
+          }
+        _ => ()
+      }
       let defined = match rules.get("properties") {
         Some(@json.Json::Object(properties)) => properties
         _ => Map([])
@@ -476,10 +518,52 @@ fn validate_at(
           None => ()
         }
       })
+      let compiled_patterns : Array[(RegexProgram, @json.Json)] = []
+      match rules.get("patternProperties") {
+        Some(@json.Json::Object(patterns)) => {
+          let mut invalid : String? = None
+          for entry in patterns.to_array() {
+            let (pattern, sub_schema) = entry
+            match compile_regex(pattern) {
+              Some(program) => compiled_patterns.push((program, sub_schema))
+              None => if invalid is None { invalid = Some(pattern) }
+            }
+          }
+          match invalid {
+            Some(pattern) =>
+              issue(
+                issues,
+                path,
+                "schema patternProperties pattern '\{pattern}' is not a valid regular expression",
+              )
+            None => ()
+          }
+        }
+        _ => ()
+      }
       let names = fields.to_array()
       for i in 0..<names.length() {
         let (name, field) = names[i]
-        if defined.get(name) is None {
+        let matched_known = match defined.get(name) {
+          Some(_) => true
+          None => false
+        }
+        let mut matched_pattern = false
+        for entry in compiled_patterns {
+          let (program, sub_schema) = entry
+          if regex_matches(program, name) {
+            matched_pattern = true
+            validate_at(
+              field,
+              sub_schema,
+              root,
+              path_of(path, name),
+              issues,
+              depth + 1,
+            )
+          }
+        }
+        if !matched_known && !matched_pattern {
           match rules.get("additionalProperties") {
             Some(@json.Json::False) =>
               issue(issues, path, "unknown property '\{name}'")

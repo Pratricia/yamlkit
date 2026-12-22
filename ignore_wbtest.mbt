@@ -96,6 +96,13 @@ test "ignore: config validation rejects unknown keys and bad patterns" {
   assert_true(config_error("ignore:\n  - ''\n") is Some(_))
   assert_true(config_error("exclude:\n  - 3\n") is Some(_))
   assert_true(
+    config_error("max-line-length: 99999999999999999999\n") is Some(_),
+  )
+  assert_true(
+    config_error("rules:\n  line-length:\n    max: 99999999999999999999\n")
+    is Some(_),
+  )
+  assert_true(
     config_error(
       "max-line-length: 100\nrules:\n  trailing-spaces: error\n  line-length:\n    level: warning\n    max: 90\nformat:\n  indent: 2\n  sort: true\nignore: vendor/\n",
     )

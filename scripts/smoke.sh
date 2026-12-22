@@ -162,7 +162,17 @@ expect 2 yamlkit lint --config "$tmp/bad-config.yml" examples/messy.yaml
 printf 'rules:\n  truthy: errorr\n' > "$tmp/bad-severity.yml"
 expect 2 yamlkit lint --config "$tmp/bad-severity.yml" examples/messy.yaml
 expect 2 yamlkit fmt --indent 0 examples/unsorted.yaml
+expect 2 yamlkit fmt --indent 99999999999999 examples/unsorted.yaml
+expect 2 yamlkit lint --fix=yes examples/messy.yaml
 expect 2 yamlkit get server examples/base.yaml --document abc
+
+# schema regex patterns, format checks and patternProperties
+printf 'type: object\npropertyNames:\n  pattern: "^[a-z][a-z-]*$"\npatternProperties:\n  "^x-":\n    type: string\n    pattern: "^[a-z]+$"\nproperties:\n  host:\n    type: string\n    format: hostname\n' > "$tmp/fmt-schema.yaml"
+printf -- 'host: api.example.com\nx-env: production\n' > "$tmp/fmt-good.yaml"
+expect 0 yamlkit check --schema "$tmp/fmt-schema.yaml" "$tmp/fmt-good.yaml"
+printf -- 'host: -bad-.example.com\nx-env: Bad123\n' > "$tmp/fmt-bad.yaml"
+contains "not a valid hostname" yamlkit check --schema "$tmp/fmt-schema.yaml" "$tmp/fmt-bad.yaml"
+contains "does not match pattern" yamlkit check --schema "$tmp/fmt-schema.yaml" "$tmp/fmt-bad.yaml"
 
 # flow layout keeps block scalars and comments; trailing comments stay once
 printf 'literal: |\n  a\n  b\n# tail\n' > "$tmp/flow-literal.yaml"

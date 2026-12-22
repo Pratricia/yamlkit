@@ -211,10 +211,16 @@ fn parse_opts(
   let multi : Map[String, Array[String]] = Map([])
   let positional : Array[String] = []
   let mut problem : String? = None
+  let mut literal = false
   let mut i = 0
   while i < args.length() {
     let a = args[i]
-    if a.has_prefix("-") && a != "-" {
+    if !literal && a == "--" {
+      literal = true
+      i = i + 1
+      continue
+    }
+    if !literal && a.has_prefix("-") && a != "-" {
       let (name, inline_value) = split_flag(a)
       if valued.contains(name) {
         match inline_value {
@@ -228,7 +234,10 @@ fn parse_opts(
             }
         }
       } else if known.contains(name) {
-        flags[name] = ""
+        match inline_value {
+          Some(_) => problem = Some("flag \{name} does not take a value")
+          None => flags[name] = ""
+        }
       } else {
         problem = Some("unknown flag \{name}")
       }
@@ -278,7 +287,14 @@ fn parse_int_strict(text : StringView) -> Int32? {
   let mut value = 0
   for j in i..<chars.length() {
     match digit_value(chars[j]) {
-      Some(d) => value = value * 10 + d
+      Some(d) => {
+        // Reject magnitudes that would wrap Int32 before they are used as a
+        // size or index (for example an enormous --indent).
+        if value > 214_748_364 || (value == 214_748_364 && d > 7) {
+          return None
+        }
+        value = value * 10 + d
+      }
       None => return None
     }
   }
@@ -291,6 +307,7 @@ fn checked_int_option(
   name : String,
   fallback : Int32,
   minimum : Int32,
+  maximum : Int32,
 ) -> (Int32, String?) {
   if !opts.has(name) {
     return (fallback, None)
@@ -299,6 +316,8 @@ fn checked_int_option(
     Some(value) =>
       if value < minimum {
         (fallback, Some("\{name} must be at least \{minimum}"))
+      } else if value > maximum {
+        (fallback, Some("\{name} must be at most \{maximum}"))
       } else {
         (value, None)
       }
@@ -528,7 +547,9 @@ fn checked_integer_option(
   match options.get(key) {
     None | Some(@json.Json::Null) => None
     Some(@json.Json::Number(n, ..)) =>
-      if n.floor() != n || n < minimum.to_double() {
+      if n > 2_147_483_647.0 {
+        Some("rule '\{rule}'.\{key} is out of range")
+      } else if n.floor() != n || n < minimum.to_double() {
         Some("rule '\{rule}'.\{key} must be an integer of at least \{minimum}")
       } else {
         None
@@ -582,7 +603,9 @@ pub fn config_error(text : String) -> String? {
       match fields.get("max-line-length") {
         None | Some(@json.Json::Null) => ()
         Some(@json.Json::Number(n, ..)) =>
-          if n.floor() != n || n < 1.0 {
+          if n > 2_147_483_647.0 {
+            return Some("max-line-length is out of range")
+          } else if n.floor() != n || n < 1.0 {
             return Some("max-line-length must be a positive integer")
           }
         Some(_) => return Some("max-line-length must be a number")
@@ -1103,6 +1126,7 @@ fn cmd_fmt(args : Array[String]) -> Int32 {
     "--indent",
     configured.indent,
     1,
+    1000,
   )
   match indent_error {
     Some(message) => return fails("fmt", message)
@@ -1333,7 +1357,7 @@ fn cmd_get(args : Array[String]) -> Int32 {
   } else {
     "yaml"
   }
-  let (indent, indent_error) = checked_int_option(opts, "--indent", 2, 0)
+  let (indent, indent_error) = checked_int_option(opts, "--indent", 2, 0, 1000)
   match indent_error {
     Some(message) => return fails("get", message)
     None => ()

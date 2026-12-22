@@ -32,7 +32,16 @@ input file or command, and what happened. Supported releases are the latest
   or 10,000 visited nodes, stops cycles by anchor name, and turns aliases it
   could not expand into null placeholders so a later JSON conversion cannot
   expand them unbounded from the anchor map. The formatter and editor keep
-  aliases as written and never expand them.
+  aliases as written and never expand them. `merge --append-arrays` compares
+  array items with a structural walk instead of expanding aliases through
+  `to_json`, so a chained-anchor item cannot blow up during de-duplication.
+- **Regex and numeric work are bounded.** Schema `pattern` /
+  `patternProperties` use a Thompson NFA with at most 50,000 instructions and
+  quantifier bounds of 1000, simulated as a state set in linear time, so
+  catastrophic backtracking and oversized counted repetitions are rejected or
+  avoided. CLI integer flags reject values outside Int32 range instead of
+  wrapping, and `--indent` is capped at 1000 so a typo cannot allocate an
+  enormous padding string.
 - **Conservative fixes.** `lint --fix` only repairs rules with one
   unambiguous answer (line endings, trailing whitespace outside block
   scalars, final newline, document start, comment spacing). It never

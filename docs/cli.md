@@ -14,7 +14,10 @@ one of three exit codes:
 | `2` | bad usage (unknown flag/value, wrong argument count, invalid `--document`), or a file could not be read or written |
 
 `-h` / `--help` works on every command. Flags accept both `--flag value` and
-`--flag=value`.
+`--flag=value`; a boolean flag given a value (`--fix=yes`) is a usage error,
+and `--` ends option parsing so a file name beginning with `-` can be passed.
+Integer options are bounded: `--indent` is at most `1000` and values outside
+Int32 range are rejected instead of wrapping.
 
 Where a command takes files, it also takes directories: `lint`, `fmt`,
 `check` and `info` walk each directory for `*.yaml` and `*.yml`, skip `.git`,
@@ -69,7 +72,7 @@ yamlkit fmt [--indent N] [--layout block|flow|auto]
 
 | Flag | Meaning |
 |---|---|
-| `--indent N` | spaces per level (default 2, or `format.indent`) |
+| `--indent N` | spaces per level (default 2, or `format.indent`); integer 1–1000 |
 | `--layout block` | block collections |
 | `--layout flow` | inline collections where every child fits on one line; collections with block/multi-line scalars or nested standalone comments stay block (and plain scalars that would change meaning in flow are quoted) |
 | `--layout auto` | keep the collection's own layout (default) |
@@ -109,7 +112,7 @@ yamlkit get <path> <file> [--json|--yaml|--raw] [--format F]
 | `--format F` | same as the three flags above (`yaml`, `json`, `raw`) |
 | `--all` | print every match of a wildcard path |
 | `--document N` | read document N of a stream (0-based, default 0); non-negative integer |
-| `--indent N` | JSON indentation (default 2); non-negative integer |
+| `--indent N` | JSON indentation (default 2); integer 0–1000 |
 
 
 Exit `1` when the path matches nothing. A path without a wildcard must match
@@ -211,12 +214,27 @@ yamlkit check --schema <schema.yaml> [--format text|json]
 ```
 
 Validates documents against a JSON Schema subset: `type`, `enum`, `const`,
-`required`, `properties`, `additionalProperties`, `minProperties`,
-`maxProperties`, `items`, `uniqueItems`, `minimum`, `maximum`, `minLength`,
-`maxLength`, `minItems`, `maxItems`, `exclusiveMinimum`, `exclusiveMaximum`,
-`multipleOf`, `not`, `contains`, `nullable`, `allOf`, `anyOf`, `oneOf` and
-local `$ref` (`#/$defs/...`, `#/definitions/...`, `#`). Remote references are
-not fetched. Findings are printed as `file: $path: message`; exit `1` if any. `--format json` prints an array of `{"file","path","message"}` objects.
+`required`, `properties`, `patternProperties`, `additionalProperties`,
+`propertyNames`, `minProperties`, `maxProperties`, `items`, `uniqueItems`,
+`minimum`, `maximum`, `minLength`, `maxLength`, `minItems`, `maxItems`,
+`exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`, `not`, `contains`,
+`nullable`, `allOf`, `anyOf`, `oneOf` and local `$ref` (`#/$defs/...`,
+`#/definitions/...`, `#`). Remote references are not fetched. Findings are
+printed as `file: $path: message`; exit `1` if any. `--format json` prints an
+array of `{"file","path","message"}` objects.
+
+`pattern` and `patternProperties` use a common regex subset: literals, `.`,
+`^`/`$`, `[a-z]` / `[^...]`, `\d`/`\w`/`\s` and negated forms, escapes,
+`(...)` / `(?:...)`, `|`, and `*` `+` `?` `{n}` `{n,}` `{n,m}` (optional lazy
+`?` accepted). Lookarounds, backreferences, flags, and quantifiers above 1000
+are rejected; an invalid pattern is reported as a finding. Matching is a
+Thompson NFA simulation in O(text length × program size), bounding quantifier
+repetition at 1000 and compiled programs at 50,000 states, so hostile patterns
+cannot trigger exponential backtracking. `format` checks `email`, `uri`,
+`date`, `time`, `date-time`, `ipv4`, `ipv6`, `hostname` and `uuid`;
+`email` requires a dotted domain and a 2+ letter alphabetic TLD, and `time`
+requires a `Z` or `±HH:MM` offset as RFC 3339 full-time. Unknown format names
+are annotations and pass.
 
 Every document in a stream is validated. With more than one, the line reads
 `file: document[i]: $path: message`. Each document is resolved (aliases and

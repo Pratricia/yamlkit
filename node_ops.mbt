@@ -755,6 +755,70 @@ fn unset_at(
 }
 
 ///|
+/// Structural equality without expanding aliases.  Used by array de-duping
+/// in `merge_nodes`: calling `Node::to_json` on a raw tree can expand anchors
+/// inside the item, which is both needless work and a denial-of-service risk
+/// on a nested alias bomb.  Aliases compare by anchor name; mappings compare
+/// without depending on key order, matching the JSON-level comparison the
+/// merge command documents.
+fn node_structurally_equal(a : @yaml.Node, b : @yaml.Node) -> Bool {
+  match (a.kind, b.kind) {
+    (@yaml.Kind::Null, @yaml.Kind::Null) => true
+    (@yaml.Kind::Bool(x), @yaml.Kind::Bool(y)) => x == y
+    (@yaml.Kind::Number(x), @yaml.Kind::Number(y)) => x == y
+    (@yaml.Kind::Str(x), @yaml.Kind::Str(y)) => x == y
+    (@yaml.Kind::Alias(x), @yaml.Kind::Alias(y)) => x == y
+    (@yaml.Kind::Sequence(left), @yaml.Kind::Sequence(right)) =>
+      if left.length() != right.length() {
+        false
+      } else {
+        let mut same = true
+        let mut i = 0
+        while i < left.length() && same {
+          if !node_structurally_equal(left[i], right[i]) {
+            same = false
+          }
+          i = i + 1
+        }
+        same
+      }
+    (@yaml.Kind::Mapping(left), @yaml.Kind::Mapping(right)) =>
+      if left.length() != right.length() {
+        false
+      } else {
+        let used : Array[Bool] = []
+        for _i in 0..<right.length() {
+          used.push(false)
+        }
+        let mut same = true
+        let mut i = 0
+        while i < left.length() && same {
+          let (left_key, left_value) = left[i]
+          let mut found = false
+          let mut j = 0
+          while j < right.length() && !found {
+            if !used[j] {
+              let (right_key, right_value) = right[j]
+              if node_structurally_equal(left_key, right_key) &&
+                node_structurally_equal(left_value, right_value) {
+                used[j] = true
+                found = true
+              }
+            }
+            j = j + 1
+          }
+          if !found {
+            same = false
+          }
+          i = i + 1
+        }
+        same
+      }
+    _ => false
+  }
+}
+
+///|
 /// Deep merge: mappings merge key by key, everything else in the overlay
 /// replaces what was in the base.  By default a sequence is replaced, not
 /// concatenated; pass `append_arrays` to concatenate unique items instead.
@@ -792,7 +856,7 @@ pub fn merge_nodes(
       for item in right {
         let mut present = false
         for existing in items {
-          if existing.to_json().equal(item.to_json()) {
+          if node_structurally_equal(existing, item) {
             present = true
             break
           }
