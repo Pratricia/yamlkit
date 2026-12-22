@@ -20,10 +20,10 @@ yamlkit 不写第 9 个解析器，而是构建在 `moonbitstack/moonyaml` 的 N
 
 ## 状态
 
-- 130 个测试（129 个单元/CLI/一致性测试 + 1 个 README doctest），全部通过
+- 132 个测试（131 个单元/CLI/一致性测试 + 1 个 README doctest），全部通过
 - `moon check --deny-warn`、`moon fmt` 干净
 - GitHub Actions：Linux / macOS / Windows + native 二进制安装运行
-- mooncakes.io：`Pratricia/yamlkit@0.1.11`
+- mooncakes.io：`Pratricia/yamlkit@0.1.12`
 
 ## 安装
 
@@ -99,8 +99,8 @@ moon run cmd/yamlkit --target wasm -- gen --name Deploy examples/deployment.yaml
 | 标准 | 证据 |
 |---|---|
 | MoonBit 为主 | 全部实现为 MoonBit |
-| 仓库公开、提交可追踪 | 公开仓库，持续提交，`v0.1.0` … `v0.1.11` |
-| 可运行 | README、`examples/`、`scripts/smoke.sh`、130 个测试、三系统 CI |
+| 仓库公开、提交可追踪 | 公开仓库，持续提交，`v0.1.0` … `v0.1.12` |
+| 可运行 | README、`examples/`、`scripts/smoke.sh`、132 个测试、三系统 CI |
 | 工作有效 | 新项目，非重复/拆分；同类项目对照见英文 README |
 | 开源合规 | Apache-2.0；依赖许可证见 [THIRD_PARTY.md](THIRD_PARTY.md) |
 | AI 可解释 | README `#proposal` 的 AI disclosure；`docs/design.md` 说明分层、契约与边界 |

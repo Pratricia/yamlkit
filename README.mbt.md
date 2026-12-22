@@ -13,10 +13,10 @@ a ninth one.
 
 ## Status
 
-- 129 unit/CLI tests and one README doctest, all passing
+- 131 unit/CLI tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
-- published on mooncakes.io as `Pratricia/yamlkit@0.1.11`
+- published on mooncakes.io as `Pratricia/yamlkit@0.1.12`
 
 ## Why another YAML project
 
@@ -231,7 +231,11 @@ collections with exit `2`.
 does not decide that for you. An edit that would remove an anchor while an
 alias `*name` still references it is refused with exit `2`, so `set`, `unset`
 and `merge` never write invalid YAML; sequence indexes in `set` paths are
-capped at 100000 so a typo cannot allocate an enormous padding array.
+capped at 100000 so a typo cannot allocate an enormous padding array. A key
+created by `set` is plain when safe and double-quoted otherwise (`a: b`,
+`#hash`, `*star`, `true`, `1`, empty), so it cannot produce a broken mapping
+line. Replacing the root with `set $ VALUE` keeps the document's leading
+comments, anchors, tags and `---` / `...` markers.
 
 Editing keeps what it was not asked to change: comments, anchors, tags and
 same-line trailing comments all come back. A `$` path is not involved; the
@@ -568,7 +572,8 @@ schema validation (including null enums and Unicode code-point lengths), code
 generation (including colliding names and top-level sequences), unified diff
 (context, insertion, deletion, missing final newline), format configuration,
 CLI/config validation, dangling-alias guards, sequence-index bounds, quoted
-keys in `key-order`, GitHub annotations and the renderers.
+keys in `key-order`, quoting of newly created keys, root-metadata preservation,
+GitHub annotations and the renderers.
 `conformance_test.mbt` adds property-style checks over a YAML-shape corpus:
 formatting preserves the JSON value, formatting is idempotent across
 profiles, control characters are reported, alias bombs and deep alias chains
@@ -665,7 +670,7 @@ features.
 
 ### Verification
 
-- `moon check --deny-warn`, `moon fmt` clean; 129 tests plus a README doctest, 130 in total.
+- `moon check --deny-warn`, `moon fmt` clean; 131 tests plus a README doctest, 132 in total.
 - `examples/` are exercised by the CI smoke test: lint, `--fix`, format
   idempotency, get/set/merge/diff/check/gen; the smoke script also checks
   symlink refusal, control characters, per-rule config, invalid config and
@@ -689,7 +694,7 @@ published APIs, with licences recorded below.
 |---|---|
 | 01 MoonBit-first | every line of implementation is MoonBit; no wrappers around another language's binary |
 | 02 public repo, steady commits | <https://github.com/Pratricia/yamlkit> |
-| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 130 tests, CI |
+| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 132 tests, CI |
 | 04 substantial addition | new published toolkit; the three existing YAML CLIs convert, demo or check one domain (table above) |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
 | 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md`, `docs/comparison.md`, `docs/testing.md`, `SECURITY.md` and `#proposal` above |

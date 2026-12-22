@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.12 — 2026-12-22
+
+Editing polish found while probing `set` with awkward paths and root
+replacement:
+
+- **New keys created by `set` are quoted when needed.** `new_key_node` writes
+  identifier-like keys plain and double-quotes keys that are empty, contain
+  spaces or punctuation (`a: b`, `a#b`, `a,b`), start with an indicator
+  (`*star`, `-dash`) or would resolve as a bool/number/null (`true`, `1`).
+  Previously `set 'root."a: b"' v` emitted `a: b: v`, which is not valid YAML.
+- **Root replacement keeps document metadata.** `set $ VALUE` goes through
+  `keep_root_meta`, preserving the document's leading comments, anchors, tags
+  and `---` / `...` markers instead of dropping them.
+- 132 tests (up from 130), adding a conformance round-trip over unsafe keys
+  and root metadata plus a CLI regression for setting and reading `a: b`.
+
 ## 0.1.11 — 2026-12-21
 
 Another audit pass over editing, multi-document formatting and path safety:
