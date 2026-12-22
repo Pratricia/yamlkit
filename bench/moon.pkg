@@ -1,0 +1,8 @@
+import {
+  "Pratricia/yamlkit",
+  "moonbitstack/moonyaml" @yaml,
+  "moonbitlang/core/env",
+  "moonbitlang/x/fs",
+}
+
+pkgtype(kind: "executable")

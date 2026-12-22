@@ -19,38 +19,354 @@
 ///   which appends it for `fmt`.
 
 ///|
-priv struct BlockScan {
-  starts : Array[Int32]
+/// A line with only whitespace or nothing left.
+fn tag_skip_spaces(chars : Array[Char], start : Int32) -> Int32 {
+  let mut p = start
+  while p < chars.length() && (chars[p] == ' ' || chars[p] == '\t') {
+    p = p + 1
+  }
+  p
 }
 
 ///|
-impl @yamlc.MarkedEventReceiver for BlockScan with fn on_event(
-  self,
-  event,
-  marker,
-) {
-  match event {
-    @yamlc.Event::Scalar(value~, style~, ..) => {
-      ignore(value)
-      match style {
-        @yamlc.TScalarStyle::Literal | @yamlc.TScalarStyle::Folded =>
-          self.starts.push(marker.line.to_int())
-        _ => ()
+/// Validate the part of a block-scalar header after the `|` / `>` indicator.
+fn header_suffix_increment(chars : Array[Char], indicator : Int32) -> Int32? {
+  let mut increment = 0
+  let mut j = indicator + 1
+  while j < chars.length() {
+    let c = chars[j]
+    if c == '#' {
+      break
+    } else if c == '+' || c == '-' {
+      ()
+    } else if c >= '0' && c <= '9' {
+      if c == '0' || increment > 0 {
+        return None
+      }
+      increment = c.to_int() - '0'.to_int()
+    } else if c == ' ' || c == '\t' {
+      ()
+    } else {
+      return None
+    }
+    j = j + 1
+  }
+  Some(increment)
+}
+
+///|
+/// Skip node properties (`&anchor`, `!tag`, `!<verbatim>`) at the start of a
+/// value, returning the index of the value token.
+fn skip_node_properties(chars : Array[Char], start : Int32) -> Int32 {
+  let mut p = start
+  while true {
+    p = tag_skip_spaces(chars, p)
+    if p >= chars.length() {
+      return p
+    }
+    let c = chars[p]
+    if c == '&' || c == '!' {
+      p = p + 1
+      while p < chars.length() && chars[p] != ' ' && chars[p] != '\t' {
+        p = p + 1
+      }
+    } else {
+      return p
+    }
+  }
+  p
+}
+
+///|
+fn block_header_after_value(chars : Array[Char], start : Int32) -> Int32? {
+  let p = skip_node_properties(chars, start)
+  if p < chars.length() && (chars[p] == '|' || chars[p] == '>') {
+    header_suffix_increment(chars, p)
+  } else {
+    None
+  }
+}
+
+///|
+/// Find the mapping separator `:` outside quotes/comments on one line.
+fn find_mapping_colon(chars : Array[Char], start : Int32) -> Int32? {
+  let mut i = start
+  let mut quote = '\u{0}'
+  while i < chars.length() {
+    let c = chars[i]
+    if quote != '\u{0}' {
+      if quote == '"' && c == '\\' && i + 1 < chars.length() {
+        i = i + 2
+        continue
+      }
+      if quote == '\'' &&
+        c == '\'' &&
+        i + 1 < chars.length() &&
+        chars[i + 1] == '\'' {
+        i = i + 2
+        continue
+      }
+      if c == quote {
+        quote = '\u{0}'
+      }
+      i = i + 1
+      continue
+    }
+    if (c == '"' || c == '\'') &&
+      (i == start || chars[i - 1] == ' ' || chars[i - 1] == '\t') {
+      quote = c
+      i = i + 1
+      continue
+    }
+    if c == '#' && (i == start || chars[i - 1] == ' ' || chars[i - 1] == '\t') {
+      return None
+    }
+    if c == ':' &&
+      (i + 1 >= chars.length() || chars[i + 1] == ' ' || chars[i + 1] == '\t') {
+      return Some(i)
+    }
+    i = i + 1
+  }
+  None
+}
+
+///|
+/// Classify one value node that may itself be a one-line mapping entry
+/// (`key: |`) or a direct block scalar (`|`, `- |`).
+fn block_header_after_node(chars : Array[Char], start : Int32) -> Int32? {
+  let p = tag_skip_spaces(chars, start)
+  if p >= chars.length() {
+    return None
+  }
+  if chars[p] == '-' || chars[p] == '?' {
+    let next_ok = p + 1 >= chars.length() ||
+      chars[p + 1] == ' ' ||
+      chars[p + 1] == '\t'
+    if next_ok {
+      return block_header_after_node(chars, p + 1)
+    }
+  }
+  let value_start = skip_node_properties(chars, p)
+  if value_start < chars.length() &&
+    (chars[value_start] == '|' || chars[value_start] == '>') {
+    return header_suffix_increment(chars, value_start)
+  }
+  if value_start < chars.length() &&
+    (
+      chars[value_start] == '[' ||
+      chars[value_start] == '{' ||
+      chars[value_start] == '"' ||
+      chars[value_start] == '\''
+    ) {
+    return None
+  }
+  match find_mapping_colon(chars, value_start) {
+    Some(colon) => block_header_after_value(chars, colon + 1)
+    None => None
+  }
+}
+
+///|
+/// Strict line-level block scalar header detection: `|` / `>` must start a
+/// value (after a mapping colon, a `-`/`?` indicator, node properties, or a
+/// `---` document marker), so a plain scalar ending in `|` is not a header.
+fn block_header_line(line : StringView) -> Int32? {
+  let chars = chars_of(line)
+  let start = tag_skip_spaces(chars, 0)
+  if start >= chars.length() || chars[start] == '#' {
+    return None
+  }
+  if chars[start] == '%' {
+    return None
+  }
+  if start + 3 <= chars.length() &&
+    chars[start] == '-' &&
+    chars[start + 1] == '-' &&
+    chars[start + 2] == '-' {
+    let after = start + 3
+    if after >= chars.length() || chars[after] == ' ' || chars[after] == '\t' {
+      return block_header_after_node(chars, after)
+    }
+  }
+  if start + 3 <= chars.length() &&
+    chars[start] == '.' &&
+    chars[start + 1] == '.' &&
+    chars[start + 2] == '.' {
+    return None
+  }
+  block_header_after_node(chars, start)
+}
+
+///|
+/// Lines that belong to a `|` or `>` scalar, scanned lexically.  This does not
+/// call the community parser, so it is safe on inputs (such as verbatim tags)
+/// that trip that parser's event loop.
+fn block_scalar_lines(source : String) -> Map[Int32, Unit] {
+  let lines = split_lines(source)
+  let out : Map[Int32, Unit] = Map([])
+  let mut i = 0
+  while i < lines.length() {
+    match block_header_line(lines[i]) {
+      Some(increment) => {
+        let header_indent = line_indent(lines[i])
+        let mut content_indent = -1
+        if increment > 0 {
+          content_indent = header_indent + increment
+        } else {
+          let mut j = i + 1
+          while j < lines.length() {
+            if lines[j].trim().length() > 0 {
+              content_indent = line_indent(lines[j])
+              break
+            }
+            j = j + 1
+          }
+        }
+        if content_indent > header_indent {
+          let mut k = i + 1
+          while k < lines.length() {
+            let line = lines[k]
+            if line.trim().length() == 0 || line_indent(line) >= content_indent {
+              out[k + 1] = ()
+              k = k + 1
+            } else {
+              break
+            }
+          }
+          i = k
+          continue
+        }
+      }
+      None => ()
+    }
+    i = i + 1
+  }
+  out
+}
+
+///|
+/// Whether a character can precede a quoted scalar / tag token.
+fn is_token_boundary(c : Char) -> Bool {
+  c == ' ' ||
+  c == '\t' ||
+  c == '[' ||
+  c == '{' ||
+  c == ',' ||
+  c == ':' ||
+  c == '-' ||
+  c == '?'
+}
+
+///|
+/// Whether a line is just `?` followed by whitespace and a comment (the one
+/// comment placement that makes `community/yaml` 0.0.10 loop forever).
+fn is_bare_question_comment_line(chars : Array[Char]) -> Bool {
+  let p = tag_skip_spaces(chars, 0)
+  if p >= chars.length() || chars[p] != '?' {
+    return false
+  }
+  let q = tag_skip_spaces(chars, p + 1)
+  q > p + 1 && q < chars.length() && chars[q] == '#'
+}
+
+///|
+/// Produce a parser-safe copy of a source for the `community/yaml` event
+/// parser: non-empty verbatim tags `!<...>` become `!x` padded with spaces,
+/// and a bare `? # comment` line has its comment blanked to spaces, keeping
+/// every character position, line and node boundary intact.
+/// `community/yaml` 0.0.10 loops and exhausts memory on `!<...>` and hangs on
+/// comments after a bare `?` explicit-key indicator; other comments are left
+/// alone so the parser still rejects invalid comment placements.  Quoted
+/// scalars, block scalar content and trailing newlines are left untouched.
+fn parser_safe_source(source : String, blocks : Map[Int32, Unit]) -> String {
+  let lines = split_lines(source)
+  let ended_with_newline = source.has_suffix("\n")
+  let out = StringBuilder()
+  let mut quote = '\u{0}'
+  for line_index in 0..<lines.length() {
+    let line = lines[line_index]
+    let line_no = line_index + 1
+    if blocks.contains(line_no) {
+      out.write_string(line)
+    } else {
+      let chars = chars_of(line)
+      let blank_comment = is_bare_question_comment_line(chars)
+      let mut i = 0
+      while i < chars.length() {
+        let c = chars[i]
+        if quote != '\u{0}' {
+          out.write_char(c)
+          if quote == '"' && c == '\\' && i + 1 < chars.length() {
+            out.write_char(chars[i + 1])
+            i = i + 2
+            continue
+          }
+          if quote == '\'' &&
+            c == '\'' &&
+            i + 1 < chars.length() &&
+            chars[i + 1] == '\'' {
+            out.write_char('\'')
+            i = i + 2
+            continue
+          }
+          if c == quote {
+            quote = '\u{0}'
+          }
+          i = i + 1
+          continue
+        }
+        if c == '#' && (i == 0 || chars[i - 1] == ' ' || chars[i - 1] == '\t') {
+          if blank_comment {
+            while i < chars.length() {
+              out.write_char(' ')
+              i = i + 1
+            }
+          } else {
+            while i < chars.length() {
+              out.write_char(chars[i])
+              i = i + 1
+            }
+          }
+          break
+        }
+        if (c == '"' || c == '\'') &&
+          (i == 0 || is_token_boundary(chars[i - 1])) {
+          quote = c
+          out.write_char(c)
+          i = i + 1
+          continue
+        }
+        if c == '!' &&
+          i + 1 < chars.length() &&
+          chars[i + 1] == '<' &&
+          (i == 0 || is_token_boundary(chars[i - 1])) {
+          let mut j = i + 2
+          while j < chars.length() &&
+                chars[j] != '>' &&
+                chars[j] != ' ' &&
+                chars[j] != '\t' {
+            j = j + 1
+          }
+          if j < chars.length() && chars[j] == '>' && j > i + 2 {
+            out.write_char('!')
+            out.write_char('x')
+            let width = j - i + 1
+            for _k in 2..<width {
+              out.write_char(' ')
+            }
+            i = j + 1
+            continue
+          }
+        }
+        out.write_char(c)
+        i = i + 1
       }
     }
-    _ => ()
+    if line_index + 1 < lines.length() || ended_with_newline {
+      out.write_char('\n')
+    }
   }
-}
-
-///|
-/// Lines that belong to a `|` or `>` scalar.
-fn block_scalar_lines(source : String) -> Map[Int32, Unit] {
-  let scan : BlockScan = { starts: [], }
-  let parser = @yamlc.Parser::Parser(source)
-  parser.load(scan, true) catch {
-    _ => ()
-  }
-  block_scalar_lines_from_starts(source, scan.starts)
+  out.to_string()
 }
 
 ///|
@@ -223,71 +539,125 @@ fn all_present(existing : Array[String], comments : Array[String]) -> Bool {
 }
 
 ///|
-fn attach_at(
-  node : @yaml.Node,
+/// A trie of comment attachment paths.  Older code attached one comment at a
+/// time by walking the whole document for each entry, which is quadratic on a
+/// file with thousands of commented keys; collecting them into a trie lets
+/// one document walk apply all of them.
+priv struct CommentTrie {
+  mut comments : Array[String]
+  keys : Map[String, CommentTrie]
+  indices : Map[Int32, CommentTrie]
+}
+
+///|
+fn CommentTrie::new() -> CommentTrie {
+  { comments: [], keys: Map([]), indices: Map([]), }
+}
+
+///|
+fn comment_trie_insert(
+  root : CommentTrie,
   segments : Array[Segment],
-  at : Int32,
   comments : Array[String],
-) -> @yaml.Node {
-  if at >= segments.length() {
-    return with_before(
-      node,
-      append_lines(node.before, only_new(node.before, comments)),
-    )
+) -> Unit {
+  let mut current = root
+  for segment in segments {
+    match segment {
+      Key(name) =>
+        match current.keys.get(name) {
+          Some(child) => current = child
+          None => {
+            let child = CommentTrie::new()
+            current.keys[name] = child
+            current = child
+          }
+        }
+      Index(index) =>
+        match current.indices.get(index) {
+          Some(child) => current = child
+          None => {
+            let child = CommentTrie::new()
+            current.indices[index] = child
+            current = child
+          }
+        }
+      Wildcard => ()
+    }
   }
-  match segments[at] {
-    Key(name) =>
-      match node.kind {
-        @yaml.Kind::Mapping(pairs) => {
-          let out : Array[(@yaml.Node, @yaml.Node)] = []
-          for pair in pairs {
-            let (k, v) = pair
-            if key_text(k) == name {
-              if at + 1 == segments.length() {
-                let fresh = only_new(k.before, comments)
-                if fresh.length() > 0 {
-                  out.push((with_before(k, append_lines(k.before, fresh)), v))
-                } else {
-                  out.push(pair)
-                }
-              } else {
-                out.push((k, attach_at(v, segments, at + 1, comments)))
-              }
+  current.comments = append_lines(current.comments, comments)
+}
+
+///|
+fn comment_trie_apply(node : @yaml.Node, trie : CommentTrie) -> @yaml.Node {
+  let base = if trie.comments.length() > 0 {
+    with_before(
+      node,
+      append_lines(node.before, only_new(node.before, trie.comments)),
+    )
+  } else {
+    node
+  }
+  if trie.keys.length() == 0 && trie.indices.length() == 0 {
+    return base
+  }
+  match base.kind {
+    @yaml.Kind::Mapping(pairs) => {
+      let out : Array[(@yaml.Node, @yaml.Node)] = []
+      for pair in pairs {
+        let (key, value) = pair
+        match trie.keys.get(key_text(key)) {
+          Some(child) => {
+            let new_key = if child.comments.length() > 0 {
+              with_before(
+                key,
+                append_lines(key.before, only_new(key.before, child.comments)),
+              )
             } else {
-              out.push(pair)
+              key
             }
-          }
-          with_kind(node, @yaml.Kind::Mapping(out))
-        }
-        _ => node
-      }
-    Index(index) =>
-      match node.kind {
-        @yaml.Kind::Sequence(items) => {
-          let out : Array[@yaml.Node] = []
-          for i in 0..<items.length() {
-            if i == index {
-              if at + 1 == segments.length() {
-                let fresh = only_new(items[i].before, comments)
-                if fresh.length() > 0 {
-                  out.push(
-                    with_before(items[i], append_lines(items[i].before, fresh)),
-                  )
-                } else {
-                  out.push(items[i])
-                }
-              } else {
-                out.push(attach_at(items[i], segments, at + 1, comments))
-              }
+            let new_value = if child.keys.length() > 0 ||
+              child.indices.length() > 0 {
+              comment_trie_apply(value, child)
             } else {
-              out.push(items[i])
+              value
             }
+            out.push((new_key, new_value))
           }
-          with_kind(node, @yaml.Kind::Sequence(out))
+          None => out.push(pair)
         }
-        _ => node
       }
-    Wildcard => node
+      with_kind(base, @yaml.Kind::Mapping(out))
+    }
+    @yaml.Kind::Sequence(items) => {
+      let out : Array[@yaml.Node] = []
+      for i in 0..<items.length() {
+        match trie.indices.get(i) {
+          Some(child) => {
+            let with_comments = if child.comments.length() > 0 {
+              with_before(
+                items[i],
+                append_lines(
+                  items[i].before,
+                  only_new(items[i].before, child.comments),
+                ),
+              )
+            } else {
+              items[i]
+            }
+            let updated = if child.keys.length() > 0 ||
+              child.indices.length() > 0 {
+              comment_trie_apply(with_comments, child)
+            } else {
+              with_comments
+            }
+            out.push(updated)
+          }
+          None => out.push(items[i])
+        }
+      }
+      with_kind(base, @yaml.Kind::Sequence(out))
+    }
+    _ => base
   }
 }
 
@@ -552,12 +922,12 @@ pub fn attach_comments(
   }
   let out : Array[@yaml.Node] = []
   for n in 0..<documents.length() {
-    let mut document = documents[n]
+    let trie = CommentTrie::new()
     for entry in attached[n] {
       let (segments, comments) = entry
-      document = attach_at(document, segments, 0, comments)
+      comment_trie_insert(trie, segments, comments)
     }
-    out.push(document)
+    out.push(comment_trie_apply(documents[n], trie))
   }
   out
 }

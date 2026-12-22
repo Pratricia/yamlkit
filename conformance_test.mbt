@@ -547,6 +547,40 @@ test "schema: exclusive bounds, multipleOf, not and contains" {
 }
 
 ///|
+test "format: non-2 indent keeps nested block semantics and is idempotent" {
+  let cases = [
+    "- - a\n  - b\n", "- a: 1\n  b: 2\n", "- - - a\n    - b\n", "a:\n  - b: 1\n    c: 2\n",
+    "- a: 1 # note\n  b: 2\n", "- name: one\n  tags: [a, b]\n- name: two\n  tags: []\n",
+  ]
+  for indent in [3, 4] {
+    let style = @yamlkit.style_from_options(indent, "auto", "minimal", false)
+    for source in cases {
+      let before = @yamlkit.parse_documents(source) catch {
+        _ => abort("parse failed")
+      }
+      let formatted = @yamlkit.format_source(source, style) catch {
+        _ => abort("format failed")
+      }
+      let after = @yamlkit.parse_documents(formatted) catch {
+        _ => abort("formatted output did not parse")
+      }
+      assert_eq(
+        @yamlkit.to_json_text(@yamlkit.resolve_aliases(before[0]), 2),
+        @yamlkit.to_json_text(@yamlkit.resolve_aliases(after[0]), 2),
+      )
+      let again = @yamlkit.format_source(formatted, style) catch {
+        _ => abort("second format failed")
+      }
+      assert_eq(again, formatted)
+      assert_false(formatted.contains("__yamlkit_compact_break"))
+      if source.contains("# note") {
+        assert_true(formatted.contains("# note"))
+      }
+    }
+  }
+}
+
+///|
 test "schema: format validators and unknown formats" {
   let cases : Array[(String, String, Bool)] = [
     ("email", "user+tag@example.co.uk", true),

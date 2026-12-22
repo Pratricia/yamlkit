@@ -830,17 +830,30 @@ pub fn merge_nodes(
   match (base.kind, overlay.kind) {
     (@yaml.Kind::Mapping(left), @yaml.Kind::Mapping(right)) => {
       let pairs : Array[(@yaml.Node, @yaml.Node)] = []
-      for pair in left {
+      let index : Map[String, Int32] = Map([])
+      for i in 0..<left.length() {
+        let pair = left[i]
         pairs.push(pair)
+        let name = key_text(pair.0)
+        if !index.contains(name) {
+          index[name] = i
+        }
       }
       for pair in right {
         let (k, v) = pair
-        match find_pair(pairs, key_text(k)) {
-          Some(index) => {
-            let (old_key, old_value) = pairs[index]
-            pairs[index] = (old_key, merge_nodes(old_value, v, append_arrays))
+        let name = key_text(k)
+        match index.get(name) {
+          Some(position) => {
+            let (old_key, old_value) = pairs[position]
+            pairs[position] = (
+              old_key,
+              merge_nodes(old_value, v, append_arrays),
+            )
           }
-          None => pairs.push(pair)
+          None => {
+            index[name] = pairs.length()
+            pairs.push(pair)
+          }
         }
       }
       with_kind(base, @yaml.Kind::Mapping(pairs))
@@ -909,18 +922,33 @@ fn diff_walk(
 ) -> Unit {
   match (a.kind, b.kind) {
     (@yaml.Kind::Mapping(left), @yaml.Kind::Mapping(right)) => {
+      let left_index : Map[String, Int32] = Map([])
+      for i in 0..<left.length() {
+        let name = key_text(left[i].0)
+        if !left_index.contains(name) {
+          left_index[name] = i
+        }
+      }
+      let right_index : Map[String, Int32] = Map([])
+      for i in 0..<right.length() {
+        let name = key_text(right[i].0)
+        if !right_index.contains(name) {
+          right_index[name] = i
+        }
+      }
       for pair in left {
         let (k, v) = pair
-        if find_pair(right, key_text(k)) is None {
-          out.push(Removed(child_path(path, key_text(k)), v))
+        let name = key_text(k)
+        if right_index.get(name) is None {
+          out.push(Removed(child_path(path, name), v))
         }
       }
       for pair in right {
         let (k, v) = pair
         let name = key_text(k)
-        match find_pair(left, name) {
-          Some(index) => {
-            let (_, old) = left[index]
+        match left_index.get(name) {
+          Some(position) => {
+            let old = left[position].1
             diff_walk(old, v, child_path(path, name), out)
           }
           None => out.push(Added(child_path(path, name), v))

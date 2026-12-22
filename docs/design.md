@@ -306,6 +306,36 @@ what editors show. The GitHub renderer escapes `%`, `\r` and `\n` in messages
 and `:`, `,` in file properties, following the workflow-command escaping
 rules, so a path or message cannot split an annotation.
 
+### Parser-safe event input and non-2 indentation
+
+The `community/yaml` event parser has two input-triggered loops in 0.0.10:
+non-empty verbatim tags (`!<...>`) exhaust memory and a comment on a bare
+`?` explicit-key line hangs. `parser_safe_source` in `comment.mbt` builds a
+same-width copy for lint only: verbatim tags become `!x` plus padding spaces,
+and only bare `? #` comments are blanked to spaces. Quoted scalars and block
+scalar content are untouched, and other comments stay so invalid comment
+placements are still rejected. Block-scalar line ranges are found by a pure
+lexical scanner (`block_scalar_lines`) instead of calling the event parser, so
+document-tree commands never touch that upstream loop.
+
+The `moonyaml` emitter in 0.2.2/0.2.4 writes a nested block mapping/sequence
+inside a sequence item inline and pads its continuation lines with the indent
+step, which is only correct when the step is 2. For a non-2 indent,
+`mark_compact_sequence_items` gives such items a temporary internal tag so the
+emitter takes its non-compact branch (dash on its own line), and the tag is
+stripped from the emitted text. Output stays valid, semantic-preserving and
+idempotent; `conformance_test.mbt` covers indents 3 and 4.
+
+### Large-input performance
+
+Non-small workloads are part of the test surface (`bench/`, `scripts/stress.sh`,
+`docs/validation.md`). Three quadratic paths found by them were replaced:
+`sort_pairs` is a stable merge sort (a 20,000-key sort dropped from minutes to
+seconds); `attach_comments` groups all comments into a `CommentTrie` and walks
+the document once (10,000 commented keys went from ~13 s to ~1 s CLI); and
+`merge_nodes` / `diff_walk` build `Map[String, Int32]` key indexes instead of
+linear `find_pair` lookups per key.
+
 ### Formatting safety check
 
 `fmt --debug-check` compares the resolved JSON projection of each document
@@ -415,6 +445,8 @@ block scalars.
 | `cli_wbtest.mbt` | `run` with real argument arrays: exit codes and the files it writes, including `--document`, multi-document safety, `fmt --diff`/`-l`/`--config`/`--no-config`, `fmt --debug-check` semantic guard, per-target config discovery with different configs in one lint/fmt/check run, boolean-flag inline values, `--` end-of-options, bounded numeric options, ignore filtering and `--exclude` on lint/fmt/check, merge keys in get/check, unknown config keys, GitHub annotations and `--list-files` |
 | `ignore_wbtest.mbt` | path normalisation/parent/relative helpers, glob star/double-star/classes, ignore anchoring/directories/negation, config validation and upward discovery, numeric config range checks |
 | `regex_wbtest.mbt` | regex literals/anchors/search, classes and escapes, groups/alternation/quantifiers, invalid pattern rejection and linear behavior on hostile backtracking shapes |
+| `comment_wbtest.mbt` | lexical block-scalar scanner, parser-safe verbatim-tag/comment masking, verbatim-tag and explicit-key-comment regressions |
+| `bench/` + `scripts/stress.sh` | non-small generated fixtures and end-to-end stress checks; results and methodology in `docs/validation.md` |
 | `README.mbt.md` | the example in the README actually compiles and passes |
 | `scripts/smoke.sh` | the same commands against a real binary, in a shell, including symlink refusal |
 
@@ -440,6 +472,12 @@ tools test; the current numbers are in the README.
   during the walk (symlinks and VCS/build directories are skipped there).
 - Only YAML 1.1 merge keys (`<<`) are interpreted; the rest of the 1.1 schema
   is not applied.
+- External YAML Test Suite coverage is bounded by the two upstream parsers:
+  in the 0.1.20 audit 21/332 valid cases were rejected and 29/74 error cases
+  were accepted by `moonyaml`; `lint` rejected 74/74 error cases. Details in
+  `docs/validation.md`.
+- An indent step other than 2 emits nested block collections under `-` on a
+  separate line (a safe non-compact form), not compact `- key: value`.
 - There is no input-size or timeout limit; parser memory and depth remain the
   upstream libraries' responsibility.
 - In-place writes are not atomic (no rename in `moonbitlang/x/fs`).

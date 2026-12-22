@@ -70,12 +70,23 @@ pub fn emit_stream(
   if documents.length() == 0 {
     return ""
   }
+  let emit_one = fn(document : @yaml.Node) -> String {
+    if level == 2 {
+      @yaml.emit(document, indent=level)
+    } else {
+      let marked = mark_compact_sequence_items(document)
+      @yaml.emit(marked, indent=level).replace_all(
+        old=" " + compact_break_tag,
+        new="",
+      )
+    }
+  }
   if documents.length() == 1 && !mark_first {
-    return @yaml.emit(documents[0], indent=level)
+    return emit_one(documents[0])
   }
   let buf = StringBuilder()
   for i in 0..<documents.length() {
-    let part = @yaml.emit(documents[i], indent=level)
+    let part = emit_one(documents[i])
     if (i > 0 || mark_first) && !part_has_marker(part) {
       buf.write_string("---\n")
     }

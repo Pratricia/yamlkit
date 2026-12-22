@@ -91,6 +91,9 @@ jobs:
       - name: Every command, end to end
         run: YAMLKIT_TARGET=native bash scripts/smoke.sh
 
+      - name: Non-small stress checks
+        run: YAMLKIT="$PWD/_build/native/release/build/cmd/yamlkit/yamlkit.exe" bash scripts/stress.sh
+
       - name: The binary itself runs
         run: |
           BIN="_build/native/release/build/cmd/yamlkit/yamlkit.exe"

@@ -779,6 +779,21 @@ test "cli: fmt --debug-check guards semantic preservation" {
 }
 
 ///|
+test "cli: verbatim tags and explicit-key comments work end to end" {
+  let dir = scratch_dir()
+  let tagged = "\{dir}/verbatim-tag.yaml"
+  write_text(tagged, "!<tag:yaml.org,2002:str> foo : 1\n")
+  assert_eq(run(["fmt", "--debug-check", "--no-config", tagged]), 0)
+  assert_eq(run(["get", "foo", tagged, "--raw"]), 0)
+  let explicit = "\{dir}/explicit-key-comment.yaml"
+  write_text(explicit, "? # comment\n- seq1\n: # comment\n- seq2\n")
+  assert_eq(
+    run(["lint", "--no-config", "--min-severity", "error", explicit]),
+    0,
+  )
+}
+
+///|
 test "cli: YAML merge keys are visible to get and check" {
   let dir = scratch_dir()
   let target = "\{dir}/merge-cli.yaml"

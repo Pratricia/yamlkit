@@ -178,6 +178,18 @@ printf -- 'host: -bad-.example.com\nx-env: Bad123\n' > "$tmp/fmt-bad.yaml"
 contains "not a valid hostname" yamlkit check --schema "$tmp/fmt-schema.yaml" "$tmp/fmt-bad.yaml"
 contains "does not match pattern" yamlkit check --schema "$tmp/fmt-schema.yaml" "$tmp/fmt-bad.yaml"
 
+# verbatim tags and explicit-key comments do not trip the upstream parser
+printf '!<tag:yaml.org,2002:str> foo : 1\n' > "$tmp/verbatim-tag.yaml"
+expect 0 yamlkit fmt --debug-check --no-config "$tmp/verbatim-tag.yaml"
+printf '? # comment\n- seq1\n: # comment\n- seq2\n' > "$tmp/explicit-key.yaml"
+expect 0 yamlkit lint --no-config --min-severity error "$tmp/explicit-key.yaml"
+
+# indent 4 keeps nested sequence-of-mapping semantics
+printf -- '- a: 1\n  b: 2\n' > "$tmp/indent4.yaml"
+expect 0 yamlkit fmt -w --debug-check --indent 4 --no-config "$tmp/indent4.yaml"
+grep -q '^    a: 1$' "$tmp/indent4.yaml" || fail "indent 4 mapping was not indented"
+expect 0 yamlkit fmt --check --indent 4 --no-config "$tmp/indent4.yaml"
+
 # schema conditionals/dependencies and bounded contains
 printf 'type: array\ncontains:\n  type: integer\nminContains: 2\nmaxContains: 3\n' > "$tmp/contains-schema.yaml"
 printf -- '[1, 2, x]\n' > "$tmp/contains-good.yaml"

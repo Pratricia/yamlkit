@@ -153,6 +153,66 @@ fn requested_flow(
 }
 
 ///|
+/// Internal marker used to make the upstream emitter put a block collection
+/// under `-` on the next line when the indent step is not 2.  It is stripped
+/// from the emitted text before anyone sees it.
+let compact_break_tag : String = "!__yamlkit_compact_break_9f3c__"
+
+///|
+fn node_with_tag(node : @yaml.Node, tag : String) -> @yaml.Node {
+  {
+    kind: node.kind,
+    text: node.text,
+    style: node.style,
+    flow: node.flow,
+    anchor: node.anchor,
+    tag: Some(tag),
+    before: node.before,
+    after: node.after,
+    explicit: node.explicit,
+    closed: node.closed,
+  }
+}
+
+///|
+/// Upstream `moonyaml` emitter (0.2.2/0.2.4) writes a nested block mapping or
+/// sequence under `-` inline and pads its continuation lines with the indent
+/// step, which is only correct when that step is 2.  With `indent != 2` the
+/// output can reparse to a different document.  Give each such collection a
+/// harmless temporary tag so the emitter uses its non-compact branch (dash on
+/// its own line), then strip the tag after emitting.
+fn mark_compact_sequence_items(node : @yaml.Node) -> @yaml.Node {
+  match node.kind {
+    @yaml.Kind::Mapping(pairs) => {
+      let out : Array[(@yaml.Node, @yaml.Node)] = []
+      for pair in pairs {
+        let (key, value) = pair
+        out.push((key, mark_compact_sequence_items(value)))
+      }
+      rebuild(node, @yaml.Kind::Mapping(out), node.style, node.flow)
+    }
+    @yaml.Kind::Sequence(items) => {
+      let out : Array[@yaml.Node] = []
+      for item in items {
+        let inner = mark_compact_sequence_items(item)
+        let marked = match inner.kind {
+          @yaml.Kind::Mapping(_) | @yaml.Kind::Sequence(_) =>
+            if !inner.flow && inner.tag is None && inner.anchor is None {
+              node_with_tag(inner, compact_break_tag)
+            } else {
+              inner
+            }
+          _ => inner
+        }
+        out.push(marked)
+      }
+      rebuild(node, @yaml.Kind::Sequence(out), node.style, node.flow)
+    }
+    _ => node
+  }
+}
+
+///|
 /// Normalise one document.  The tree is rewritten — containers to block or
 /// flow, keys sorted, strings quoted the way the profile asks — and then
 /// written back by the YAML library, which keeps every comment, anchor and tag
@@ -214,6 +274,50 @@ fn format_node_at(
 }
 
 ///|
+/// Stable merge sort by key text.  Insertion sort was quadratic on large
+/// mappings (a 20,000-key file spent minutes here); merge sort keeps equal
+/// keys in source order and compares each pair O(log n) times.
+fn merge_sort_pairs(
+  items : Array[(@yaml.Node, @yaml.Node)],
+) -> Array[(@yaml.Node, @yaml.Node)] {
+  if items.length() <= 1 {
+    return items
+  }
+  let mid = items.length() / 2
+  let left : Array[(@yaml.Node, @yaml.Node)] = []
+  for i in 0..<mid {
+    left.push(items[i])
+  }
+  let right : Array[(@yaml.Node, @yaml.Node)] = []
+  for i in mid..<items.length() {
+    right.push(items[i])
+  }
+  let sorted_left = merge_sort_pairs(left)
+  let sorted_right = merge_sort_pairs(right)
+  let out : Array[(@yaml.Node, @yaml.Node)] = []
+  let mut i = 0
+  let mut j = 0
+  while i < sorted_left.length() && j < sorted_right.length() {
+    if text_leq(key_text(sorted_left[i].0), key_text(sorted_right[j].0)) {
+      out.push(sorted_left[i])
+      i = i + 1
+    } else {
+      out.push(sorted_right[j])
+      j = j + 1
+    }
+  }
+  while i < sorted_left.length() {
+    out.push(sorted_left[i])
+    i = i + 1
+  }
+  while j < sorted_right.length() {
+    out.push(sorted_right[j])
+    j = j + 1
+  }
+  out
+}
+
+///|
 fn sort_pairs(
   pairs : Array[(@yaml.Node, @yaml.Node)],
 ) -> Array[(@yaml.Node, @yaml.Node)] {
@@ -221,21 +325,7 @@ fn sort_pairs(
   for pair in pairs {
     out.push(pair)
   }
-  for i in 1..<out.length() {
-    let item = out[i]
-    let item_key = key_text(item.0)
-    let mut j = i - 1
-    while j >= 0 {
-      let (k, _) = out[j]
-      if text_leq(key_text(k), item_key) {
-        break
-      }
-      out[j + 1] = out[j]
-      j = j - 1
-    }
-    out[j + 1] = item
-  }
-  out
+  merge_sort_pairs(out)
 }
 
 ///|

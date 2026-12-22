@@ -890,7 +890,11 @@ pub fn lint_source(
 ) -> (Array[Diagnostic], LintSummary) {
   let normalised = to_lf(strip_bom(source))
   let linter = Linter::new(file, config)
-  let parser = @yamlc.Parser::Parser(normalised)
+  let parser_source = parser_safe_source(
+    normalised,
+    block_scalar_lines(normalised),
+  )
+  let parser = @yamlc.Parser::Parser(parser_source)
   parser.load(linter, true) catch {
     @yamlc.YamlError(mark~, info~) =>
       linter.add(

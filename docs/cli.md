@@ -91,6 +91,12 @@ yamlkit fmt [--indent N] [--layout block|flow|auto]
 | `--debug-check` | re-parse before/after, compare resolved JSON values; if a transformation would change a document, report it and leave the file untouched (exit `2`) |
 | `-w`, `--write` | rewrite files in place |
 
+With an indent step other than 2, a nested block mapping or sequence under a
+sequence item is written with the dash on its own line (`-` then indented
+entries), because the upstream emitter's compact `- key: value` form only
+preserves alignment at indent 2. The result is valid, semantic-preserving and
+idempotent for every indent from 1 to 1000.
+
 Without a read-only flag or `-w`, the formatted document goes to stdout.
 `--check`, `--diff` and `--list-different` never write to disk; a file that is
 already formatted produces no output. Formatting is idempotent and keeps
