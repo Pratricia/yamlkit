@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.17 — 2026-12-22
+
+- **Config lookup is per target file.** `lint`, `fmt` and `check` start the
+  search for `yamlkit.yml` / `yamlkit.yaml` / `.yamlkit.yml` /
+  `.yamlkit.yaml` in each target file's directory and walk up to the root, so
+  one run over a monorepo applies each package's nearest config: different
+  rule severities, ignore patterns and format options can coexist in one
+  invocation. `--config` still picks one config for the whole run and
+  `--no-config` disables configuration; an invalid config for any target exits
+  `2`. Config files are cached by absolute path, and parsed lint configs /
+  format styles are cached per config path.
+- Config patterns still resolve relative to the config file that applies to a
+  target; CLI `--exclude`/`--ignore` patterns stay relative to the working
+  directory. The active config for a file is skipped as a target.
+- 154 tests (up from 153): a CLI test runs nested packages with different lint
+  rules, ignore patterns, format options and a broken config in one run; smoke
+  now checks per-target discovery directly and keeps an explicit config file
+  from becoming an accidental parent config.
+
 ## 0.1.16 — 2026-12-22
 
 Schema validation and hardening:

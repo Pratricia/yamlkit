@@ -13,10 +13,10 @@ a ninth one.
 
 ## Status
 
-- 152 unit/CLI tests and one README doctest, all passing
+- 153 unit/CLI tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
-- published on mooncakes.io as `Pratricia/yamlkit@0.1.16`
+- published on mooncakes.io as `Pratricia/yamlkit@0.1.17`
 
 ## Why another YAML project
 
@@ -419,12 +419,14 @@ ignore: |
   !vendor/keep.yaml
 ```
 
-`lint`, `fmt` and `check` look for `yamlkit.yml` (or `yamlkit.yaml`,
-`.yamlkit.yml`, `.yamlkit.yaml`) in the working directory and then in each
-parent directory up to the filesystem root. `--config FILE` selects another
-file and `--no-config` ignores configuration entirely; a discovered config file
-is never linted or reformatted as a target, and the `--schema` file is not
-validated as data by `check`.
+Config lookup is **per target file**: `lint`, `fmt` and `check` look for
+`yamlkit.yml` (or `yamlkit.yaml`, `.yamlkit.yml`, `.yamlkit.yaml`) in the
+file's directory and then in each parent directory up to the filesystem root,
+so one run over a monorepo applies each package's nearest config (including
+different rule severities, ignore patterns and format options per file).
+`--config FILE` selects one config for the whole run, and `--no-config` ignores
+configuration entirely. A config file is never linted or reformatted as its
+own target, and the `--schema` file is not validated as data by `check`.
 
 A rule is set to `off`, `info`, `warning` or `error`, or to an object with
 `level` plus options (`line-length.max`, `empty-lines.max/max-start/max-end`,
@@ -554,9 +556,6 @@ threat model and its limits.
 - Schema support is the subset listed above, not the full JSON Schema.
 - `gen` generates one struct per mapping shape and does not merge shapes seen
   in different branches of a sequence.
-- Config auto-discovery starts from the working directory, not from each
-  target file; a directory passed from elsewhere needs `--config` or its own
-  run from inside that directory.
 - `lint` cannot see problems that need type knowledge (`port: "not a number"`),
   which is what `check --schema` is for.
 - `fmt` leaves documents without `---` alone; `lint --fix` is what adds one.
@@ -628,9 +627,9 @@ generation (including colliding names and top-level sequences), unified diff
 CLI/config validation, dangling-alias guards, sequence-index bounds, quoted
 keys in `key-order`, quoting of newly created keys, root-metadata preservation,
 comments inside multi-line flow collections, YAML merge keys, ignore/exclude
-globs and upward config discovery, regex/schema pattern, format,
-patternProperties and propertyNames validation, alias-safe array de-duping in
-merge, GitHub annotations and the renderers.
+globs and per-target upward config discovery (different configs in one run),
+regex/schema pattern, format, patternProperties and propertyNames validation,
+alias-safe array de-duping in merge, GitHub annotations and the renderers.
 `conformance_test.mbt` adds property-style checks over a YAML-shape corpus:
 formatting preserves the JSON value, formatting is idempotent across
 profiles, control characters are reported, alias bombs and deep alias chains
@@ -714,7 +713,8 @@ In: 18 lint rules with text/JSON/SARIF/GitHub output, per-rule options
 `--list-files`, `--no-config`, `--fix` and ignore/exclude globs; formatting
 with indent/layout/quoting/key-sort profiles plus `--check`, `--diff` and
 `--list-different` read-only modes; shared `yamlkit.yml` configuration with
-upward auto-discovery and CLI override; YAML merge-key resolution for reads;
+per-target upward discovery (monorepo-aware) and CLI override; YAML merge-key
+resolution for reads;
 a comment reattachment pass so standalone
 comments survive rewrites and move with sorted keys; path-based get, set,
 unset with wildcards and `--document`; whole-stream editing that never drops a
@@ -731,13 +731,14 @@ Out: a new YAML parser, a language server, full JSON Schema, a general YAML
 
 ### Verification
 
-- `moon check --deny-warn`, `moon fmt` clean; 152 tests plus a README doctest, 153 in total.
+- `moon check --deny-warn`, `moon fmt` clean; 153 tests plus a README doctest, 154 in total.
 - `examples/` are exercised by the CI smoke test: lint, `--fix`, format
   idempotency, get/set/merge/diff/check/gen; the smoke script also checks
   symlink refusal, control characters, per-rule config, invalid config and
   invalid option values, flow layout with block scalars, merge keys, upward
   config discovery with ignore patterns, schema pattern/format/patternProperties
-  and BOM fixing.
+  and BOM fixing. `cli_wbtest.mbt` also runs two packages with different
+  configs in one `lint`/`fmt` invocation.
 - CI runs on Linux, macOS and Windows, plus a native binary job, with
   read-only token permissions and SHA-pinned actions.
 - Every feature above is reachable from the CLI shown in this README.
@@ -757,7 +758,7 @@ published APIs, with licences recorded below.
 |---|---|
 | 01 MoonBit-first | every line of implementation is MoonBit; no wrappers around another language's binary |
 | 02 public repo, steady commits | <https://github.com/Pratricia/yamlkit> |
-| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 153 tests, CI |
+| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 154 tests, CI |
 | 04 substantial addition | new published toolkit; the three existing YAML CLIs convert, demo or check one domain (table above) |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
 | 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md`, `docs/comparison.md`, `docs/testing.md`, `SECURITY.md` and `#proposal` above |

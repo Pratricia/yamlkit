@@ -141,7 +141,9 @@ What `yamlkit` adopted from this round:
   `check` and `gen`. 0.1.16 adds a linear-time regex engine for Schema
   `pattern`, `patternProperties` and `propertyNames`, practical `format`
   validators, alias-safe array de-duping in `merge`, and bounded CLI numeric
-  options / boolean-flag validation.
+  options / boolean-flag validation. 0.1.17 makes config discovery per target
+  file, so a monorepo run applies each package's nearest config
+  (Prettier/yamllint-style behavior) with caching.
 - **Configuration, testing and CI hygiene** (yamllint + yamlfmt + Prettier):
   `SECURITY.md` states the threat model; `docs/testing.md` maps the test
   groups to the mature projects; CI uses `permissions: contents: read`,
@@ -166,8 +168,6 @@ Not applicable or not copied:
 
 ## Next steps if the project continues
 
-- Per-file config lookup for monorepos: discovery currently starts at the
-  working directory, so one invocation uses one config for all targets.
 - A `fmt --debug-check`-style flag that re-parses formatted output and
   compares semantic values (Prettier has the flag; the property is already
   asserted in `conformance_test.mbt`).
