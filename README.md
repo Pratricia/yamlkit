@@ -5,7 +5,7 @@
 A YAML toolkit for MoonBit: lint, format, query, edit, merge, diff, schema
 check and code generation, behind one small CLI and one small library.
 
-中文说明：[README.zh-CN.md](README.zh-CN.md) · 验收对照：[docs/acceptance.md](docs/acceptance.md) · 成熟工具对标：[docs/comparison.md](docs/comparison.md) · 测试方法：[docs/testing.md](docs/testing.md) · 安全说明：[SECURITY.md](SECURITY.md)
+中文说明：[README.zh-CN.md](README.zh-CN.md) · 验收对照：[docs/acceptance.md](docs/acceptance.md) · 成熟工具对标：[docs/comparison.md](docs/comparison.md) · 测试方法：[docs/testing.md](docs/testing.md) · 外部验证与压测：[docs/validation.md](docs/validation.md) · 安全说明：[SECURITY.md](SECURITY.md)
 
 MoonBit already has eight YAML parsers. It has almost no YAML **tooling**.
 `yamlkit` is the tooling: it stands on the two best parsers instead of writing
@@ -13,10 +13,10 @@ a ninth one.
 
 ## Status
 
-- 155 unit/CLI tests and one README doctest, all passing
+- 160 unit/CLI tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
-- published on mooncakes.io as `Pratricia/yamlkit@0.1.19`
+- published on mooncakes.io as `Pratricia/yamlkit@0.1.20`
 
 ## Why another YAML project
 
@@ -187,9 +187,12 @@ context; `--list-different` / `-l` prints only the paths. All three are
 read-only and exit `1` when something differs, so CI can pick the output it
 wants. `-w` rewrites in place. `--debug-check` re-parses the source and the
 formatted result, compares each document's resolved JSON value, and refuses to
-write/print a file if formatting changed it (exit `2`). Invalid option values
-(`--layout`, `--quotes`, an `--indent` outside 1–1000, an unknown `--format`)
-are usage errors with exit `2`.
+write/print a file if formatting changed it (exit `2`). With an indent step
+other than 2, a block mapping/sequence inside a sequence item is written with
+the dash on its own line (`-\n    key: value`) rather than compact
+`- key: value`, because the upstream emitter's compact form is only sound at
+indent 2. Invalid option values (`--layout`, `--quotes`, an `--indent` outside
+1–1000, an unknown `--format`) are usage errors with exit `2`.
 
 Standalone comments are reattached to the node they sit above before the
 rewrite, so they survive and move with their key when `--sort` is used. A `#`
@@ -596,7 +599,9 @@ yamlkit/
   conformance_test.mbt  spec-shaped properties: semantic preservation, limits
   ignore_wbtest.mbt  path/glob/ignore-rule and config-discovery unit tests
   regex_wbtest.mbt   regex parser/NFA tests including hostile patterns
+  comment_wbtest.mbt block-scalar scanner and parser-safe-copy unit tests
   cli_wbtest.mbt     CLI tests: exit codes and files written
+  bench/             MoonBit benchmark runner and large-fixture generator
   cmd/yamlkit/       the executable
   examples/          inputs used by the docs and the CI smoke test
   docs/rules.md      one section per lint rule
@@ -604,11 +609,12 @@ yamlkit/
   docs/design.md     layers, data flow, contracts, limits
   docs/comparison.md what mature YAML tools do and what yamlkit adopted
   docs/testing.md    test groups and how they map to mature YAML tools
+  docs/validation.md YAML Test Suite, PyYAML corpus and large stress evidence
   docs/acceptance.md how each acceptance criterion is evidenced
   SECURITY.md        threat model, resource limits, reporting a vulnerability
   THIRD_PARTY.md     dependency licences and how they are used
   README.zh-CN.md    Chinese overview and quick start
-  scripts/           README sync and end-to-end smoke test
+  scripts/           README sync, end-to-end smoke and non-small stress checks
 ```
 
 ## Testing
@@ -635,7 +641,11 @@ globs and per-target upward config discovery (different configs in one run),
 regex/schema pattern, format, patternProperties and propertyNames validation,
 alias-safe array de-duping in merge, `fmt --debug-check` semantic guarding,
 schema boolean schemas, `if`/`then`/`else`, dependencies and bounded
-`contains`, GitHub annotations and the renderers.
+`contains`, non-2 indent nested blocks, verbatim tags and explicit-key
+comments, GitHub annotations and the renderers. `docs/validation.md` records
+the external YAML Test Suite run (406 cases), a 120-document × 3-profile
+PyYAML corpus and the non-small bench/stress workloads (20,000-key mappings,
+30,000-item sequences, 10,000 comments, 1,000 documents).
 `conformance_test.mbt` adds property-style checks over a YAML-shape corpus:
 formatting preserves the JSON value, formatting is idempotent across
 profiles, control characters are reported, alias bombs and deep alias chains
@@ -646,7 +656,10 @@ A second group drives the CLI itself — `run` with real argument arrays — and
 asserts the exit codes (`0` clean, `1` findings/difference, `2` misuse) and the
 files it writes, including `lint --fix`, `fmt -w`, `set -i`, `unset -i` and
 `--document`. `scripts/smoke.sh` does the same against a real binary, so the
-shell path is tested too.
+shell path is tested too; `scripts/stress.sh` runs the same commands on
+non-small generated fixtures (20k keys, 30k sequence items, 10k comments,
+4k records at indent 4, etc.) and is part of the native CI job. External
+validation and timings are in [`docs/validation.md`](docs/validation.md).
 
 ## #proposal
 
@@ -737,7 +750,11 @@ Out: a new YAML parser, a language server, full JSON Schema, a general YAML
 
 ### Verification
 
-- `moon check --deny-warn`, `moon fmt` clean; 155 tests plus a README doctest, 156 in total.
+- `moon check --deny-warn`, `moon fmt` clean; 160 tests plus a README doctest, 161 in total.
+- External validation and non-small stress evidence: `docs/validation.md`
+  (406-case YAML Test Suite audit, 360-run randomized PyYAML corpus, 20k-key /
+  30k-item / 10k-comment / 1k-document / indent-4 record fixtures via
+  `bench/` and `scripts/stress.sh`).
 - `examples/` are exercised by the CI smoke test: lint, `--fix`, format
   idempotency, get/set/merge/diff/check/gen; the smoke script also checks
   symlink refusal, control characters, per-rule config, invalid config and
@@ -764,7 +781,7 @@ published APIs, with licences recorded below.
 |---|---|
 | 01 MoonBit-first | every line of implementation is MoonBit; no wrappers around another language's binary |
 | 02 public repo, steady commits | <https://github.com/Pratricia/yamlkit> |
-| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 156 tests, CI |
+| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 161 tests, CI, stress fixtures |
 | 04 substantial addition | new published toolkit; the three existing YAML CLIs convert, demo or check one domain (table above) |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
 | 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md`, `docs/comparison.md`, `docs/testing.md`, `SECURITY.md` and `#proposal` above |

@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.1.20 — 2026-12-22
+
+External validation and non-small stress hardening:
+
+- **Verbatim tags no longer crash the tool.** `community/yaml` 0.0.10 loops
+  and exhausts memory on non-empty `!<...>` tags; `block_scalar_lines` is now a
+  pure lexical scanner and lint uses a same-width parser-safe copy that masks
+  verbatim tags (and only a bare `? # comment`, which otherwise hangs) while
+  keeping columns and block-scalar content intact.
+- **Non-2 indentation no longer changes data.** `moonyaml` 0.2.2/0.2.4 emits
+  compact nested mappings/sequences under `-` with continuation lines padded
+  by the indent step, which is wrong for indent 3/4/etc. `emit_stream` now
+  forces the valid non-compact branch with a temporary tag stripped after
+  emission; output is semantic-preserving and idempotent for indent 1–1000.
+- **Quadratic paths removed.** Stable merge sort replaces insertion sort
+  (`fmt --sort` on 20k keys: minutes → seconds); comments are applied through
+  one `CommentTrie` walk (10k comments: ~13 s → ~1 s); `merge_nodes` and
+  `diff_walk` index mapping keys with maps instead of linear scans.
+- **Validation and stress tooling.** `docs/validation.md` records the 406-case
+  YAML Test Suite audit (0 crashes/hangs; lint rejects 74/74 error cases; own
+  JSON matches 231/231 single-document expected values), the 120-document ×
+  3-profile randomized PyYAML corpus (360/360), and `bench/` +
+  `scripts/stress.sh` non-small fixtures; the native CI job now runs the
+  stress script.
+- 161 tests (up from 156): block-scalar scanner and parser-safe-copy tests,
+  verbatim-tag/explicit-comment regressions, non-2 indent semantics across
+  nested sequences/mappings/comments.
+
 ## 0.1.19 — 2026-12-22
 
 - **Schema completeness.** Boolean schemas are honored in `validate_at`

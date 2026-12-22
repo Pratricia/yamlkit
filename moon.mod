@@ -1,6 +1,6 @@
 name = "Pratricia/yamlkit"
 
-version = "0.1.19"
+version = "0.1.20"
 
 readme = "README.mbt.md"
 

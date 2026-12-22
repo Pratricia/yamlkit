@@ -148,7 +148,11 @@ What `yamlkit` adopted from this round:
   `--debug-check` contract: re-parse both sides, compare resolved JSON values,
   and refuse to write or print a file if formatting changed it. 0.1.19 fills
   schema gaps: boolean schemas, `if`/`then`/`else`, `dependentRequired`,
-  `dependentSchemas`, and `minContains`/`maxContains`.
+  `dependentSchemas`, and `minContains`/`maxContains`. 0.1.20 adds external
+  YAML Test Suite and randomized PyYAML validation plus non-small generated
+  stress fixtures, fixing parser-triggered crashes/hangs, non-2 indentation
+  data loss, and quadratic sort/comment/diff/merge paths; results are in
+  `docs/validation.md`.
 - **Configuration, testing and CI hygiene** (yamllint + yamlfmt + Prettier):
   `SECURITY.md` states the threat model; `docs/testing.md` maps the test
   groups to the mature projects; CI uses `permissions: contents: read`,
