@@ -427,3 +427,39 @@ test "lint: key-order includes quoted keys" {
   )
   assert_false(has_rule(good, "key-order"))
 }
+
+///|
+test "conformance: created keys are quoted and root edits keep metadata" {
+  let base = @yaml.parse("---\nbase: 1\n")
+  let keys = [
+    "a: b", "a#b", "*star", "true", "1", "", "a b", "a,b", "a:b", "k-1", "x.y",
+  ]
+  for key in keys {
+    let updated = @yamlkit.set_path(
+      base,
+      [@yamlkit.Key("root"), @yamlkit.Key(key)],
+      @yamlkit.value_from_text("v"),
+    )
+    let text = @yamlkit.to_yaml(updated)
+    let reparsed = @yaml.parse(text) catch { _ => @yaml.Node::map([]) }
+    let found = @yamlkit.get_path(reparsed, [
+      @yamlkit.Key("root"),
+      @yamlkit.Key(key),
+    ])
+    assert_true(found is Some(_))
+  }
+  let docs = @yamlkit.parse_documents("# top comment\n---\na: 1\n")
+  assert_eq(docs.length(), 1)
+  let updated = @yamlkit.set_path(
+    docs[0],
+    [],
+    @yamlkit.value_from_text("{b: 2}"),
+  )
+  let text = @yamlkit.to_yaml(updated)
+  assert_true(text.contains("# top comment"))
+  assert_true(text.contains("---"))
+  assert_eq(
+    @yamlkit.to_json_text(@yaml.parse(text), 2).trim(),
+    "{\n  \"b\": 2\n}",
+  )
+}

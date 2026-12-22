@@ -136,7 +136,11 @@ and re-emit. They never patch text, so the result is always valid YAML. A
 collection that becomes empty through an edit is marked flow so it prints as
 `{}` or `[]`, never as an over-indented placeholder inside a sequence entry.
 `set` and `unset` apply wildcard segments to every child; a trailing wildcard
-replaces every child or empties the collection.
+replaces every child or empties the collection. A key created by `set` goes
+through `new_key_node`: plain only for identifier-like safe names, otherwise
+double-quoted, so `set 'root."a: b"' v` cannot emit a broken `a: b: v` line.
+Setting the root (`$`) uses `keep_root_meta`, preserving document comments,
+anchors, tags and `---`/`...` markers.
 
 ## Contracts
 

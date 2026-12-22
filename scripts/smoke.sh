@@ -182,6 +182,13 @@ expect 2 yamlkit unset base "$tmp/dangling.yaml" -i
 grep -q 'base: &b' "$tmp/dangling.yaml" || fail "dangling-alias guard modified the file"
 expect 2 yamlkit set 'list[100001]' 1 "$tmp/multi-comment.yaml"
 
+# unsafe new key names are quoted, and setting the root keeps metadata
+printf -- '---\nbase: 1\n' > "$tmp/newkey.yaml"
+expect 0 yamlkit set 'root."a: b"' v "$tmp/newkey.yaml" -i
+contains "v" yamlkit get 'root."a: b"' "$tmp/newkey.yaml"
+printf -- '# top\n---\na: 1\n' > "$tmp/rootset.yaml"
+contains "# top" yamlkit set '$' '{b: 2}' "$tmp/rootset.yaml"
+
 # a symlink is never rewritten in place, and directory walks skip links
 printf -- '---\nb: 2\na: 1\n' > "$tmp/symlink-target.yaml"
 if ln -s symlink-target.yaml "$tmp/symlink-link.yaml" 2>/dev/null &&

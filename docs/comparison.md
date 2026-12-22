@@ -129,6 +129,8 @@ What `yamlkit` adopted from this round:
   multi-document leading comments producing a phantom empty document, refused
   edits that leave an alias without its anchor, counted quoted keys in
   `key-order`, bounded sequence indexes and rejected overflowing path indexes.
+  The 0.1.12 follow-up quotes newly created unsafe keys and preserves document
+  comments, anchors and markers when `set` replaces the root document.
 - **Configuration, testing and CI hygiene** (yamllint + yamlfmt + Prettier):
   `SECURITY.md` states the threat model; `docs/testing.md` maps the test
   groups to the mature projects; CI uses `permissions: contents: read`,

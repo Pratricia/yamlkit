@@ -131,6 +131,12 @@ the path may be at most `100000` (a larger index is rejected with exit `2`
 rather than allocating a huge array of nulls), and an edit whose result would
 leave an alias `*name` without its anchor is refused with exit `2`.
 
+A newly created key is written plain when safe and double-quoted when it is
+empty, contains spaces or punctuation such as `:`, `#` or `,`, or would
+resolve as a number/boolean/null (`true`, `1`, …). Setting `$` replaces the
+document value while keeping the document's leading comments, anchors, tags
+and `---`/`...` markers.
+
 ## unset
 
 ```text

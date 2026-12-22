@@ -377,6 +377,74 @@ pub fn get_path(node : @yaml.Node, segments : Array[Segment]) -> @yaml.Node? {
 }
 
 ///|
+/// Whether a key can be written as a plain scalar without changing what YAML
+/// parsers read (and without breaking the line's syntax).
+fn plain_key_safe(name : String) -> Bool {
+  let chars = chars_of(name)
+  if chars.length() == 0 {
+    return false
+  }
+  let first = chars[0]
+  if !(first == '_' || first.is_ascii_alphabetic()) {
+    return false
+  }
+  for c in chars {
+    if !(c == '_' ||
+      c == '-' ||
+      c == '.' ||
+      c == '/' ||
+      c.is_ascii_alphabetic() ||
+      c.is_ascii_digit()) {
+      return false
+    }
+  }
+  match name {
+    "true"
+    | "false"
+    | "null"
+    | "yes"
+    | "no"
+    | "on"
+    | "off"
+    | "True"
+    | "False"
+    | "NULL" => false
+    _ => true
+  }
+}
+
+///|
+/// A newly-created mapping key: plain when unambiguous, double-quoted when it
+/// contains spaces, punctuation, is empty, or would resolve as a number/bool.
+fn new_key_node(name : String) -> @yaml.Node {
+  let base = @yaml.Node::scalar(name)
+  if plain_key_safe(name) {
+    base
+  } else {
+    rebuild(base, base.kind, @yaml.ScalarStyle::Double, false)
+  }
+}
+
+///|
+/// Setting the root replaces the document value but keeps the document's own
+/// leading comments, anchors, tags and `---` / `...` markers.
+fn keep_root_meta(new_node : @yaml.Node, old : @yaml.Node) -> @yaml.Node {
+  let kept = keep_meta(new_node, old)
+  {
+    kind: kept.kind,
+    text: kept.text,
+    style: kept.style,
+    flow: kept.flow,
+    anchor: kept.anchor,
+    tag: kept.tag,
+    before: kept.before,
+    after: kept.after,
+    explicit: old.explicit,
+    closed: old.closed,
+  }
+}
+
+///|
 /// Set the value at `path`, creating missing mappings and sequences on the way.
 /// Everything that is not touched keeps its comments and style.
 pub fn set_path(
@@ -384,7 +452,11 @@ pub fn set_path(
   segments : Array[Segment],
   value : @yaml.Node,
 ) -> @yaml.Node {
-  set_at(node, segments, 0, value)
+  if segments.length() == 0 {
+    keep_root_meta(value, node)
+  } else {
+    set_at(node, segments, 0, value)
+  }
 }
 
 ///|
@@ -431,7 +503,7 @@ fn set_at(
             } else {
               value
             }
-            next_pairs.push((@yaml.Node::scalar(name), child))
+            next_pairs.push((new_key_node(name), child))
           }
           with_kind(node, @yaml.Kind::Mapping(next_pairs))
         }
@@ -442,7 +514,7 @@ fn set_at(
             value
           }
           let pairs : Array[(@yaml.Node, @yaml.Node)] = [
-            (@yaml.Node::scalar(name), child),
+            (new_key_node(name), child),
           ]
           with_kind(node, @yaml.Kind::Mapping(pairs))
         }

@@ -568,3 +568,13 @@ test "cli: sequence indexes are bounded and overflow is rejected" {
   assert_eq(run(["get", "list[999999999999999999]", target]), 2)
   assert_eq(run(["get", "list[100001]", target]), 1)
 }
+
+///|
+test "cli: set quotes an unsafe new key and keeps sibling edits readable" {
+  let dir = scratch_dir()
+  let target = "\{dir}/new-key.yaml"
+  write_text(target, "---\nbase: 1\n")
+  assert_eq(run(["set", "root.\"a: b\"", "v", target, "-i"]), 0)
+  assert_eq(run(["get", "root.\"a: b\"", target]), 0)
+  assert_eq(run(["lint", "--min-severity", "warning", target]), 0)
+}
