@@ -175,29 +175,83 @@ fn node_with_tag(node : @yaml.Node, tag : String) -> @yaml.Node {
 }
 
 ///|
+/// Whether the first emitted child of a block collection carries leading
+/// comments.  Inline `- key: value` cannot represent those comments: the
+/// emitter writes the comment after `- ` and puts the key on an unindented
+/// next line, producing invalid YAML.  Such items need the dash on its own
+/// line just like non-2 indentation does.
+fn compact_break_needed(node : @yaml.Node) -> Bool {
+  match node.kind {
+    @yaml.Kind::Mapping(pairs) =>
+      pairs.length() > 0 && pairs[0].0.before.length() > 0
+    @yaml.Kind::Sequence(items) =>
+      items.length() > 0 && items[0].before.length() > 0
+    _ => false
+  }
+}
+
+///|
+fn has_compact_break_comments(node : @yaml.Node) -> Bool {
+  match node.kind {
+    @yaml.Kind::Mapping(pairs) => {
+      for pair in pairs {
+        if has_compact_break_comments(pair.1) {
+          return true
+        }
+      }
+      false
+    }
+    @yaml.Kind::Sequence(items) => {
+      for item in items {
+        let is_collection = match item.kind {
+          @yaml.Kind::Mapping(_) | @yaml.Kind::Sequence(_) => true
+          _ => false
+        }
+        if is_collection && !item.flow && compact_break_needed(item) {
+          return true
+        }
+        if has_compact_break_comments(item) {
+          return true
+        }
+      }
+      false
+    }
+    _ => false
+  }
+}
+
+///|
 /// Upstream `moonyaml` emitter (0.2.2/0.2.4) writes a nested block mapping or
 /// sequence under `-` inline and pads its continuation lines with the indent
 /// step, which is only correct when that step is 2.  With `indent != 2` the
 /// output can reparse to a different document.  Give each such collection a
 /// harmless temporary tag so the emitter uses its non-compact branch (dash on
-/// its own line), then strip the tag after emitting.
-fn mark_compact_sequence_items(node : @yaml.Node) -> @yaml.Node {
+/// its own line), then strip the tag after emitting.  At indent 2 the same
+/// non-compact branch is needed when the item's first key has a leading
+/// comment.
+fn mark_compact_sequence_items(
+  node : @yaml.Node,
+  force_all : Bool,
+) -> @yaml.Node {
   match node.kind {
     @yaml.Kind::Mapping(pairs) => {
       let out : Array[(@yaml.Node, @yaml.Node)] = []
       for pair in pairs {
         let (key, value) = pair
-        out.push((key, mark_compact_sequence_items(value)))
+        out.push((key, mark_compact_sequence_items(value, force_all)))
       }
       rebuild(node, @yaml.Kind::Mapping(out), node.style, node.flow)
     }
     @yaml.Kind::Sequence(items) => {
       let out : Array[@yaml.Node] = []
       for item in items {
-        let inner = mark_compact_sequence_items(item)
+        let inner = mark_compact_sequence_items(item, force_all)
         let marked = match inner.kind {
           @yaml.Kind::Mapping(_) | @yaml.Kind::Sequence(_) =>
-            if !inner.flow && inner.tag is None && inner.anchor is None {
+            if !inner.flow &&
+              inner.tag is None &&
+              inner.anchor is None &&
+              (force_all || compact_break_needed(inner)) {
               node_with_tag(inner, compact_break_tag)
             } else {
               inner
@@ -210,6 +264,19 @@ fn mark_compact_sequence_items(node : @yaml.Node) -> @yaml.Node {
     }
     _ => node
   }
+}
+
+///|
+/// A single-quoted scalar normalises line breaks other than LF (CR, NEL,
+/// U+2028, U+2029), which would change the string.  Those strings fall back to
+/// double quotes so `--quotes single` never trades data for style.
+fn single_quote_unsafe(text : String) -> Bool {
+  for c in text {
+    if c == '\r' || c == '\u{85}' || c == '\u{2028}' || c == '\u{2029}' {
+      return true
+    }
+  }
+  false
 }
 
 ///|
@@ -264,7 +331,12 @@ fn format_node_at(
               }
             _ => node.style
           }
-        @yaml.Quotes::Single => @yaml.ScalarStyle::Single
+        @yaml.Quotes::Single =>
+          if single_quote_unsafe(node.text) {
+            @yaml.ScalarStyle::Double
+          } else {
+            @yaml.ScalarStyle::Single
+          }
         @yaml.Quotes::Double => @yaml.ScalarStyle::Double
       }
       rebuild(node, node.kind, quoted, node.flow)

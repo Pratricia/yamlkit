@@ -77,8 +77,8 @@ yamlkit fmt [--indent N] [--layout block|flow|auto]
 | `--layout block` | block collections |
 | `--layout flow` | inline collections where every child fits on one line; collections with block/multi-line scalars or nested standalone comments stay block (and plain scalars that would change meaning in flow are quoted) |
 | `--layout auto` | keep the collection's own layout (default) |
-| `--quotes minimal` | quote only when YAML requires it (default) |
-| `--quotes single` | single-quote every string |
+| `--quotes minimal` | keep existing quoting, adding quotes only where YAML requires them (default) |
+| `--quotes single` | single-quote every string it can represent safely (strings with CR, NEL or Unicode line/paragraph separators fall back to double quotes) |
 | `--quotes double` | double-quote every string |
 | `--sort` | sort mapping keys |
 | `--no-sort` | keep key order even if the config file sorts |
@@ -163,8 +163,9 @@ leave an alias `*name` without its anchor is refused with exit `2`.
 A newly created key is written plain when safe and double-quoted when it is
 empty, contains spaces or punctuation such as `:`, `#` or `,`, or would
 resolve as a number/boolean/null (`true`, `1`, …). Setting `$` replaces the
-document value while keeping the document's leading comments, anchors, tags
-and `---`/`...` markers.
+document value while keeping the document's leading comments, anchors,
+`---`/`...` markers and tags that still apply to the new value (a `!!map` tag
+is dropped if the new root is a scalar).
 
 ## unset
 

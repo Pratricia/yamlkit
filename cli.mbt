@@ -4,7 +4,7 @@
 ///|
 /// The version printed by `yamlkit version`.  Kept in step with `moon.mod` by
 /// a test.
-pub let version : String = "0.1.21"
+pub let version : String = "0.1.22"
 
 ///|
 /// The name the tool answers to.
@@ -851,8 +851,9 @@ fn resolve_config_text(
         Some(data) => Some(data)
         None =>
           match read_source(path) {
-            Some(text) =>
-              match config_error(text) {
+            Some(text) => {
+              let clean = strip_bom(text)
+              match config_error(clean) {
                 Some(message) => {
                   eprintln("\{program_name}: \{path}: \{message}")
                   None
@@ -860,13 +861,14 @@ fn resolve_config_text(
                 None => {
                   let data : ConfigText = {
                     path: Some(path),
-                    text,
-                    ignore_patterns: ignore_patterns_from_yaml(text),
+                    text: clean,
+                    ignore_patterns: ignore_patterns_from_yaml(clean),
                   }
                   cache.texts[key] = data
                   Some(data)
                 }
               }
+            }
             None => None
           }
       }
@@ -1507,7 +1509,9 @@ fn cmd_set(args : Array[String]) -> Int32 {
     None => ()
   }
   if wants_help(opts) {
-    print_out("Usage: yamlkit set <path> <value> <file> [-i] [--document N]")
+    print_out(
+      "Usage: yamlkit set <path> <value> <file> [-i|--in-place] [--document N]",
+    )
     return 0
   }
   if opts.positional.length() != 3 {
@@ -1572,7 +1576,9 @@ fn cmd_unset(args : Array[String]) -> Int32 {
     None => ()
   }
   if wants_help(opts) {
-    print_out("Usage: yamlkit unset <path> <file> [-i] [--document N]")
+    print_out(
+      "Usage: yamlkit unset <path> <file> [-i|--in-place] [--document N]",
+    )
     return 0
   }
   if opts.positional.length() != 2 {
@@ -1623,7 +1629,9 @@ fn cmd_merge(args : Array[String]) -> Int32 {
     None => ()
   }
   if wants_help(opts) {
-    print_out("Usage: yamlkit merge [--append-arrays] [-i] <base> <overlay...>")
+    print_out(
+      "Usage: yamlkit merge [--append-arrays] [-i|--in-place] <base> <overlay...>",
+    )
     return 0
   }
   if opts.positional.length() < 2 {
@@ -1681,11 +1689,12 @@ fn cmd_merge(args : Array[String]) -> Int32 {
 }
 
 ///|
-/// What `diff` compares.  A one-document stream stays that document; a stream
-/// with several is compared as a sequence, so `[1].kind` reads naturally in
-/// the output and a document added at the end shows up as an addition.
-fn diff_root(documents : Array[@yaml.Node]) -> @yaml.Node {
-  if documents.length() == 1 {
+/// What `diff` compares.  A one-document file on both sides is that document;
+/// when either side holds several documents both sides are compared as a
+/// sequence, so `[1].kind` reads naturally in the output and a document added
+/// at the end of a stream shows up as an addition.
+fn diff_root(documents : Array[@yaml.Node], as_stream : Bool) -> @yaml.Node {
+  if !as_stream && documents.length() == 1 {
     return resolve_aliases(documents[0])
   }
   let items : Array[@yaml.Node] = []
@@ -1725,8 +1734,10 @@ fn cmd_diff(args : Array[String]) -> Int32 {
     Some(documents) => documents
     None => return 2
   }
-  let before = diff_root(before_documents)
-  let after = diff_root(after_documents)
+  let as_stream = before_documents.length() != 1 ||
+    after_documents.length() != 1
+  let before = diff_root(before_documents, as_stream)
+  let after = diff_root(after_documents, as_stream)
   let ops = diff_nodes(before, after)
   if opts.has("--json") {
     let buf = StringBuilder()
@@ -2016,6 +2027,24 @@ fn cmd_info(args : Array[String]) -> Int32 {
 }
 
 ///|
+fn cmd_version(args : Array[String]) -> Int32 {
+  let opts = parse_opts(args, [], ["-h", "--help"])
+  match opts.problem {
+    Some(p) => return fails("version", p)
+    None => ()
+  }
+  if wants_help(opts) {
+    print_out("Usage: yamlkit version")
+    return 0
+  }
+  if opts.positional.length() > 0 {
+    return fails("version", "version takes no arguments")
+  }
+  println(version)
+  0
+}
+
+///|
 fn cmd_rules(args : Array[String]) -> Int32 {
   let opts = parse_opts(args, [], ["-h", "--help"])
   match opts.problem {
@@ -2054,7 +2083,8 @@ pub fn run(argv : Array[String]) -> Int32 {
     "gen" => cmd_gen(rest)
     "info" => cmd_info(rest)
     "rules" => cmd_rules(rest)
-    "version" | "-V" | "--version" => {
+    "version" => cmd_version(rest)
+    "-V" | "--version" => {
       println(version)
       0
     }

@@ -321,6 +321,12 @@ placements are still rejected. Block-scalar line ranges are found by a pure
 lexical scanner (`block_scalar_lines`) instead of calling the event parser, so
 document-tree commands never touch that upstream loop.
 
+Comment attachment also tracks block-context quote state across physical lines
+and bare `-` sequence items. Lines inside a multi-line quoted scalar are data
+even when they start with `#`, and comments under a non-compact `-\n  key:
+value` item stay attached to that item's keys (which keeps the comment output
+idempotent when sorting forces the non-compact form).
+
 The `moonyaml` emitter in 0.2.2/0.2.4 writes a nested block mapping/sequence
 inside a sequence item inline and pads its continuation lines with the indent
 step, which is only correct when the step is 2. For a non-2 indent,

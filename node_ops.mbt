@@ -532,8 +532,25 @@ fn leading_child_comments(node : @yaml.Node) -> Array[String] {
 }
 
 ///|
+/// Whether a root tag from `old` can be kept when the root is replaced by a
+/// node of `new_kind`.  `!!map` on a scalar, for example, is invalid YAML (and
+/// changes the type); anchors stay valid on any node, but standard tags only
+/// apply to their own kind.  Custom tags are also only kept for the same kind.
+fn compatible_root_tag(old_kind : @yaml.Kind, new_kind : @yaml.Kind) -> Bool {
+  match (old_kind, new_kind) {
+    (@yaml.Kind::Mapping(_), @yaml.Kind::Mapping(_))
+    | (@yaml.Kind::Sequence(_), @yaml.Kind::Sequence(_))
+    | (@yaml.Kind::Str(_), @yaml.Kind::Str(_))
+    | (@yaml.Kind::Bool(_), @yaml.Kind::Bool(_))
+    | (@yaml.Kind::Number(_), @yaml.Kind::Number(_))
+    | (@yaml.Kind::Null, @yaml.Kind::Null) => true
+    _ => false
+  }
+}
+
+///|
 /// Setting the root replaces the document value but keeps the document's own
-/// leading comments, anchors, tags and `---` / `...` markers.
+/// leading comments, anchors, compatible tags and `---` / `...` markers.
 fn keep_root_meta(new_node : @yaml.Node, old : @yaml.Node) -> @yaml.Node {
   let kept = keep_meta(new_node, old)
   let leading = leading_child_comments(old)
@@ -549,13 +566,26 @@ fn keep_root_meta(new_node : @yaml.Node, old : @yaml.Node) -> @yaml.Node {
   } else {
     kept.before
   }
+  let tag = match new_node.tag {
+    Some(_) => new_node.tag
+    None =>
+      match old.tag {
+        Some(t) =>
+          if compatible_root_tag(old.kind, new_node.kind) {
+            Some(t)
+          } else {
+            None
+          }
+        None => None
+      }
+  }
   {
     kind: kept.kind,
     text: kept.text,
     style: kept.style,
     flow: kept.flow,
     anchor: kept.anchor,
-    tag: kept.tag,
+    tag,
     before,
     after: kept.after,
     explicit: old.explicit,

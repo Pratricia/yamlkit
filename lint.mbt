@@ -232,21 +232,36 @@ fn is_octal_like(value : StringView) -> Bool {
 }
 
 ///|
-/// `digits:digits`, every group all digits.
+/// `digits:digits`, every group all digits, with an optional fractional part
+/// after the last group (`1:30.5` is a YAML 1.1 sexagesimal float).
 fn is_sexagesimal(value : StringView) -> Bool {
   let chars = chars_of(value)
   let mut colons = 0
   let mut digits = 0
+  let mut fraction_digits = 0
+  let mut seen_dot = false
   for c in chars {
     if c == ':' {
+      if seen_dot {
+        return false
+      }
       colons = colons + 1
+    } else if c == '.' {
+      if seen_dot || colons == 0 {
+        return false
+      }
+      seen_dot = true
     } else if c >= '0' && c <= '9' {
-      digits = digits + 1
+      if seen_dot {
+        fraction_digits = fraction_digits + 1
+      } else {
+        digits = digits + 1
+      }
     } else {
       return false
     }
   }
-  colons > 0 && digits > colons
+  colons > 0 && digits > colons && (!seen_dot || fraction_digits > 0)
 }
 
 ///|

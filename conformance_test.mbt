@@ -875,3 +875,91 @@ test "yaml: merge keys resolve for get, diff and check" {
     "3",
   )
 }
+
+///|
+test "conformance: single quotes fall back for line-break controls" {
+  let style = @yamlkit.style_from_options(2, "block", "single", false)
+  let sources = [
+    "---\na: \"x\\ry\"\n", "---\na: \"x\u{85}y\"\n", "---\na: \"x\u{2028}y\"\n",
+    "---\na: \"x\u{2029}y\"\n",
+  ]
+  for source in sources {
+    let before = @yamlkit.resolve_aliases(@yamlkit.parse_documents(source)[0])
+    let formatted = @yamlkit.format_source(source, style)
+    let after = @yamlkit.resolve_aliases(@yamlkit.parse_documents(formatted)[0])
+    assert_eq(@yamlkit.to_json_text(after, 2), @yamlkit.to_json_text(before, 2))
+    assert_eq(@yamlkit.format_source(formatted, style), formatted)
+  }
+}
+
+///|
+test "conformance: comments on sorted first keys in sequence items" {
+  let style = @yamlkit.style_from_options(2, "block", "minimal", true)
+  let source = "---\n# first item\n- z: 1\n  # inner y\n  y: 3\n  # inner a\n  a: 2\n# second item\n- b: 1\n  a: 2\n"
+  let expected = "---\n# first item\n-\n  # inner a\n  a: 2\n  # inner y\n  y: 3\n  z: 1\n# second item\n- a: 2\n  b: 1\n"
+  let formatted = @yamlkit.format_source(source, style)
+  assert_eq(formatted, expected)
+  assert_eq(@yamlkit.format_source(formatted, style), formatted)
+}
+
+///|
+test "conformance: hash lines inside multi-line quoted scalars stay data" {
+  let style = @yamlkit.default_style()
+  let source = "---\ntext: \"line1\n  # not a comment\n  line3\"\nafter: 1\n"
+  let formatted = @yamlkit.format_source(source, style)
+  assert_eq(formatted, "---\ntext: \"line1 # not a comment line3\"\nafter: 1\n")
+  assert_eq(@yamlkit.format_source(formatted, style), formatted)
+  let node = @yamlkit.parse_documents(formatted)[0]
+  assert_eq(
+    @yamlkit.get_path(node, @yamlkit.parse_path("text")).unwrap().text,
+    "line1 # not a comment line3",
+  )
+}
+
+///|
+test "conformance: bracketed path segments decode quote escapes" {
+  let node = @yamlkit.parse_documents("---\n\"a\\\"b\": 1\n'it''s': 2\n")[0]
+  assert_eq(
+    @yamlkit.get_path(node, @yamlkit.parse_path("$[\"a\\\"b\"]")).unwrap().text,
+    "1",
+  )
+  assert_eq(
+    @yamlkit.get_path(node, @yamlkit.parse_path("$['it''s']")).unwrap().text,
+    "2",
+  )
+}
+
+///|
+test "conformance: root replacement keeps only compatible tags" {
+  let docs = @yamlkit.parse_documents("---\n&root !!map\na: 1\n")
+  let scalar = @yamlkit.set_path(docs[0], [], @yamlkit.value_from_text("5"))
+  let scalar_text = @yamlkit.to_yaml(scalar)
+  assert_true(scalar_text.contains("&root"))
+  assert_false(scalar_text.contains("!!map"))
+  let parsed_scalar = @yamlkit.resolve_aliases(
+    @yamlkit.parse_documents(scalar_text)[0],
+  )
+  assert_eq(@yamlkit.to_json_text(parsed_scalar, 2).trim(), "5")
+  let mapped = @yamlkit.set_path(
+    docs[0],
+    [],
+    @yamlkit.value_from_text("{z: 2}"),
+  )
+  let mapped_text = @yamlkit.to_yaml(mapped)
+  assert_true(mapped_text.contains("&root"))
+  assert_true(mapped_text.contains("!!map"))
+  let parsed_map = @yamlkit.resolve_aliases(
+    @yamlkit.parse_documents(mapped_text)[0],
+  )
+  assert_eq(@yamlkit.to_json_text(parsed_map, 2).trim(), "{\n  \"z\": 2\n}")
+}
+
+///|
+test "conformance: fractional sexagesimal is reported" {
+  let (diagnostics, _) = @yamlkit.lint_source(
+    @yamlkit.LintConfig::new(),
+    "t.yaml",
+    "---\ntime: 1:30.5\n",
+  )
+  assert_true(has_rule(diagnostics, "sexagesimal"))
+}

@@ -71,10 +71,10 @@ pub fn emit_stream(
     return ""
   }
   let emit_one = fn(document : @yaml.Node) -> String {
-    if level == 2 {
+    if level == 2 && !has_compact_break_comments(document) {
       @yaml.emit(document, indent=level)
     } else {
-      let marked = mark_compact_sequence_items(document)
+      let marked = mark_compact_sequence_items(document, level != 2)
       @yaml.emit(marked, indent=level).replace_all(
         old=" " + compact_break_tag,
         new="",

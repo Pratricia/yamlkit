@@ -186,9 +186,9 @@ Not fixed automatically.
 
 ## comment-spacing (warning)
 
-A comment starts with `#` and no space, which reads like a commented-out
-directive rather than prose. `#!` (shebang), `##` (decorative) and `# ` are
-accepted.
+A standalone comment line starts with `#` and no space, which reads like a
+commented-out directive rather than prose. `#!` (shebang), `##` (decorative)
+and `# ` are accepted. Inline comments after a value are left as written.
 
 ```yaml
 # bad

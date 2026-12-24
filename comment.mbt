@@ -727,6 +727,46 @@ fn scan_flow_line(
 }
 
 ///|
+/// Track a quoted scalar that may span several physical lines outside a flow
+/// collection.  Lines inside such a scalar are data, not indentation or
+/// comments: a line starting with `#` in a multi-line quoted string must not
+/// be mistaken for a standalone comment.
+fn scan_block_quote(line : String, quote_in : Char) -> Char {
+  let chars = chars_of(line)
+  let mut quote = quote_in
+  let mut i = 0
+  while i < chars.length() {
+    let c = chars[i]
+    if quote != '\u{0}' {
+      if quote == '"' && c == '\\' && i + 1 < chars.length() {
+        i = i + 2
+        continue
+      }
+      if quote == '\'' &&
+        c == '\'' &&
+        i + 1 < chars.length() &&
+        chars[i + 1] == '\'' {
+        i = i + 2
+        continue
+      }
+      if c == quote {
+        quote = '\u{0}'
+      }
+      i = i + 1
+      continue
+    }
+    if c == '#' && (i == 0 || chars[i - 1] == ' ' || chars[i - 1] == '\t') {
+      break
+    }
+    if (c == '"' || c == '\'') && (i == 0 || is_token_boundary(chars[i - 1])) {
+      quote = c
+    }
+    i = i + 1
+  }
+  quote
+}
+
+///|
 /// Attach every standalone comment in `source` to the node it sits above.
 pub fn attach_comments(
   source : String,
@@ -761,6 +801,7 @@ pub fn attach_comments(
   let mut flow_active = false
   let mut flow_depth = 0
   let mut flow_quote = '\u{0}'
+  let mut block_quote = '\u{0}'
   let mut flow_doc = 0
   let mut flow_path : Array[Segment] = []
   let mut flow_comments : Array[String] = []
@@ -788,6 +829,11 @@ pub fn attach_comments(
         flow_quote = '\u{0}'
         flow_active = false
       }
+      continue
+    }
+    if block_quote != '\u{0}' {
+      // Inside a multi-line quoted scalar: indentation, `#` and `---` are data.
+      block_quote = scan_block_quote(line, block_quote)
       continue
     }
     if trimmed.length() == 0 {
@@ -914,7 +960,13 @@ pub fn attach_comments(
             pending_parent = Some(path)
             pending_indent = indent
           }
-        None => ()
+        None => {
+          // A bare `-` (or a scalar item) still opens an item; a more-indented
+          // following line (the non-compact `-\n  key: value` form) belongs
+          // under that item, so comments on its keys need the item path.
+          pending_parent = Some(path)
+          pending_indent = indent
+        }
       }
     } else {
       match split_mapping(line) {
@@ -941,6 +993,9 @@ pub fn attach_comments(
       // not let the opener's non-empty value seed a bogus child frame.
       pending_parent = None
       pending_indent = -1
+      block_quote = '\u{0}'
+    } else {
+      block_quote = scan_block_quote(line, '\u{0}')
     }
   }
   let out : Array[@yaml.Node] = []

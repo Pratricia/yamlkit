@@ -187,7 +187,63 @@ Two real defects and two documentation mismatches were found:
 After the fixes all 30 groups / 592 checks pass, together with the 162 MoonBit
 tests, `scripts/smoke.sh`, `scripts/stress.sh` and the 360-run PyYAML audit.
 
-## 6. Honest limits
+## 6. Second adversarial audit: 100 groups (0.1.22)
+
+A second temporary Python harness ran **100 groups / 1,348 assertions** on
+2026-12-24, focused on areas the first 30 groups did not cover:
+
+| Groups | Area |
+|---|---|
+| 1–20 | Block/folded scalars, flow nesting, special/control/Unicode strings, quoted-key sorting with comments, sequence-item comments, trailing/empty docs, directives/BOM, explicit/complex keys, anchors/tags, indent/quote profiles, multi-file checks |
+| 21–35 | Every lint rule at its boundaries: spaces/tabs, 120/121 line length, final newline, CRLF block line numbers, directives, empty/comment-only docs, nested/quoted/flow duplicates, key-order nesting, truthy variants, octal/sexagesimal forms, comment spacing, empty-lines/hyphens options, DEL/C0/C1/NEL, parse-error text passes, multi-doc severity and `--fix` |
+| 36–50 | Path quoting/escapes/indexes/wildcards, typed scalars, JSON escaping, deep merge keys, documents/empty docs, typed `set`, unsafe new keys, sequence/wildcard edits, compatible root tags, BOM/CRLF `-i`, unset shifts/no-ops, stream comments/markers, invalid paths, anchor-preserving edits, deep paths and index caps |
+| 51–60 | Scalar/sequence/mapping merges, recursive `--append-arrays` de-duping, merge keys/anchors, multi-overlay `-i`, empty mappings, stream refusal; array/nested/type-change/stream diff operations, quoted paths and Unicode keys |
+| 61–75 | All schema types (including integer 1.0), deep enum/const equality, property/pattern/additional interplay, numeric bounds and multipleOf, Unicode lengths, arrays/uniqueItems, bounded contains, allOf/anyOf/oneOf/not, conditionals, dependencies, regex subset rejection/linear hostile input, all formats, local `$ref` (missing/remote), multi-doc and ignore handling, malformed/oversized schemas |
+| 76–90 | `gen` nested types/naming/collisions/flags, `info` counts/dirs, `rules`/`version`/help flags, config forms/precedence/excludes/14 error classes, CLI argument edges, multi-file exits, BOM/Unicode/control JSON, directory walking extensions, alias-bomb commands, deep nesting, symlink refusal when available, verbatim tags/`? #` parser edges |
+| 91–100 | Repository examples end to end, aliases (`-q`, `-d`, `-l`, `-i`, `--in-place`, `--ignore`, `--max-severity`), default rule boundaries, full exit-code matrix, JSON validity on tricky content, fmt/lint-fix/roundtrip matrices across all examples, merge associativity and diff properties, and 45 PyYAML roundtrips across edge documents and profiles |
+
+Real defects found and fixed:
+
+1. **`--quotes single` corrupted line-break controls.** CR, NEL, U+2028 and
+   U+2029 were emitted as raw line breaks in single-quoted scalars and
+   normalised by parsing; `--debug-check` refused, but plain `fmt` would
+   write changed data. Strings containing them now use double quotes.
+2. **A leading comment on the sorted first key of a sequence item produced
+   invalid YAML.** The compact form emitted `-   # comment` followed by an
+   unindented key. Such items now use the `-`-on-its-own-line branch; the
+   comment scanner also tracks bare `-` items so the non-compact output is
+   idempotent.
+3. **Lines starting with `#` inside multi-line quoted scalars became
+   standalone comments.** The comment pass now tracks block-context quote
+   state across physical lines, so such lines stay scalar data and are not
+   duplicated.
+4. **Bracketed path segments did not decode escaped quotes.**
+   `$["a\"b"]` and `$['it''s']` failed with "unclosed `[`"; bracket scanning
+   now skips backslash escapes and doubled single quotes just like plain
+   quoted segments.
+5. **Fractional sexagesimals were missed.** `1:30.5` is a YAML 1.1
+   sexagesimal float; the lint rule now accepts an optional fractional part.
+6. **`set $` could write incompatible root tags.** Replacing `&root !!map`
+   with a scalar produced `!!map &root 5` (invalid). Anchors are always kept;
+   a tag is kept only when the new root has the same kind.
+7. **`diff` single document vs stream used whole-root replacement.** When
+   either side had several documents it now compares document sequences
+   positionally, so adding document 2 is `+ [1]`.
+8. **Config BOM broke discovery.** A UTF-8 BOM on `yamlkit.yml` made the
+   first key `\ufeffrules`, an unknown config key; config text is stripped of
+   a BOM before validation.
+9. **`version --help` printed the version** and stray arguments were ignored;
+   `version` now parses help and rejects extra arguments. Help text for set,
+   unset and merge now names the documented `--in-place` alias.
+10. **Docs aligned:** `--quotes minimal` keeps existing quotes (adding only
+    where required), `--quotes single` fallback, `comment-spacing` is
+    standalone-comment scope, and compatible root tags on `set $`.
+
+After fixes, all 100 groups / 1,348 checks pass, together with the 592
+checks of the first audit, 170 MoonBit tests, `scripts/smoke.sh`,
+`scripts/stress.sh` and the 360-run PyYAML corpus.
+
+## 7. Honest limits
 
 - `yamlkit` does not vendor a parser; parser-level conformance is bounded by
   `moonyaml` and `community/yaml`. The suite numbers above state exactly where

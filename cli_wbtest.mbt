@@ -55,6 +55,8 @@ test "cli: no arguments prints usage and succeeds" {
 ///|
 test "cli: version prints the module version" {
   assert_eq(run(["version"]), 0)
+  assert_eq(run(["version", "--help"]), 0)
+  assert_eq(run(["version", "--bogus"]), 2)
 }
 
 ///|
@@ -807,4 +809,26 @@ test "cli: YAML merge keys are visible to get and check" {
   assert_eq(run(["check", "--schema", schema, target]), 0)
   // The literal mapping still writes the merge key and anchor unchanged.
   assert_true(read_text(target).contains("<<: *b"))
+}
+
+///|
+test "cli: config files accept a UTF-8 BOM" {
+  let dir = "\{scratch_dir()}/bom-config"
+  ensure_cli_dir(dir)
+  write_text("\{dir}/yamlkit.yml", "\u{FEFF}rules:\n  truthy: off\n")
+  let target = "\{dir}/a.yaml"
+  write_text(target, "---\nz: yes\n")
+  assert_eq(run(["lint", target]), 0)
+}
+
+///|
+test "cli: diff compares one document against a stream by position" {
+  let one = parse_documents("---\na: 1\n")
+  let stream = parse_documents("---\na: 1\n---\nb: 2\n")
+  let ops = diff_nodes(diff_root(one, true), diff_root(stream, true))
+  assert_eq(ops.length(), 1)
+  match ops[0] {
+    Added(path, _) => assert_eq(path, "[1]")
+    _ => abort("expected an addition at [1]")
+  }
 }

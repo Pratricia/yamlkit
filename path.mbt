@@ -155,7 +155,17 @@ pub fn parse_path(text : StringView) -> Array[Segment] raise PathError {
       while j < n {
         let ch = chars[j]
         match quote {
-          Some(q) => if ch == q { quote = None }
+          Some(q) =>
+            if q == '"' && ch == '\\' && j + 1 < n {
+              j = j + 1
+            } else if q == '\'' &&
+              ch == '\'' &&
+              j + 1 < n &&
+              chars[j + 1] == '\'' {
+              j = j + 1
+            } else if ch == q {
+              quote = None
+            }
           None =>
             if ch == '"' || ch == '\'' {
               quote = Some(ch)
