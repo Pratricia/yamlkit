@@ -13,10 +13,10 @@ a ninth one.
 
 ## Status
 
-- 169 unit/CLI tests and one README doctest, all passing
+- 178 unit/CLI tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
-- published on mooncakes.io as `Pratricia/yamlkit@0.1.22`
+- published on mooncakes.io as `Pratricia/yamlkit@0.1.23`
 
 ## Why another YAML project
 
@@ -751,12 +751,13 @@ Out: a new YAML parser, a language server, full JSON Schema, a general YAML
 
 ### Verification
 
-- `moon check --deny-warn`, `moon fmt` clean; 169 tests plus a README doctest, 170 in total.
+- `moon check --deny-warn`, `moon fmt` clean; 178 tests plus a README doctest, 179 in total.
 - External validation and non-small stress evidence: `docs/validation.md`
   (406-case YAML Test Suite audit, 360-run randomized PyYAML corpus, 20k-key /
   30k-item / 10k-comment / 1k-document / indent-4 record fixtures via
-  `bench/` and `scripts/stress.sh`, plus 30-group / 592-check and
-  100-group / 1,348-check claim-vs-behaviour adversarial audits).
+  `bench/` and `scripts/stress.sh`, plus three claim-vs-behaviour adversarial
+  audits: 30 groups / 592 checks, 100 groups / 1,348 checks and 100 groups /
+  1,455 checks).
 - `examples/` are exercised by the CI smoke test: lint, `--fix`, format
   idempotency, get/set/merge/diff/check/gen; the smoke script also checks
   symlink refusal, control characters, per-rule config, invalid config and
@@ -783,7 +784,7 @@ published APIs, with licences recorded below.
 |---|---|
 | 01 MoonBit-first | every line of implementation is MoonBit; no wrappers around another language's binary |
 | 02 public repo, steady commits | <https://github.com/Pratricia/yamlkit> |
-| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 170 tests, CI, stress fixtures |
+| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 179 tests, CI, stress fixtures |
 | 04 substantial addition | new published toolkit; the three existing YAML CLIs convert, demo or check one domain (table above) |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
 | 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md`, `docs/comparison.md`, `docs/testing.md`, `SECURITY.md` and `#proposal` above |

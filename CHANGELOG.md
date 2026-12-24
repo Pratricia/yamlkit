@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.1.23 — 2026-12-24
+
+Third adversarial audit (100 groups, 1,455 checks) over deeper parser,
+formatter, lint, path, merge/diff, schema and tooling edges:
+
+- **Control and line-separator characters are escaped, not emitted raw.**
+  Double-quoted output now escapes YAML-forbidden C0/DEL/C1 and the line-break
+  characters CR/NEL/U+2028/U+2029 as `\xNN`/`\uNNNN`. NEL/LS/PS use temporary
+  private-use placeholders during emission so the upstream line wrapper cannot
+  split them and insert indentation into the value. A string like
+  `"\x7f"` no longer produces invalid raw DEL output and `"...\u0085..."` is
+  preserved by both yamlkit and PyYAML.
+- **`fmt --sort` never moves an alias before its anchor.** If sorted key
+  order would place a pair using an alias above the sibling pair defining the
+  anchor, that mapping keeps its input order; sorting nested pairs still
+  applies where safe.
+- **NaN compares equal to itself.** `diff` on `.nan` vs itself is clean and
+  `fmt --debug-check` accepts `.nan` instead of treating NaN != NaN as a
+  semantic change; merge de-duping uses the same JSON equality.
+- **Comment ownership rewritten around document markers and duplicates.**
+  Empty documents no longer copy their leading comments into the next
+  document, comments after `---` on an empty first document stay put, and
+  duplicate keys receive each comment once (first occurrence) instead of
+  duplicating comments and growing them on each format.
+- **`comment-spacing` column ignores trailing whitespace.** Previously
+  `#bad  ` reported column 3 and `lint --fix` inserted a space inside the
+  word (`#ba d`); the column is now the leading indent plus one and fix gives
+  `# bad`.
+- **New keys that are YAML keywords are quoted case-insensitively.**
+  `Null`, `TRUE`, `FALSE`, `Yes`, `No`, `On`, `Off` (and other case variants)
+  are double-quoted by `set`, so they round-trip as string keys rather than
+  becoming null/boolean keys.
+- **Schema files accept a UTF-8 BOM**, matching data files and configs.
+- **CLI help/rules edges.** `rules` rejects stray arguments like `version`;
+  help text lists the documented `--ignore`, `--max-severity`, `--quiet` and
+  `--strict` aliases.
+- Docs aligned: `--quotes minimal` keeps existing quoting unless quoting is
+  required, `--quotes single` fallback, standalone `comment-spacing`, `set $`
+  compatible tags, sort alias safety and controlled-character escaping.
+- 179 tests (up from 170): NaN equality, alias-safe sort, escaped controls,
+  empty-doc comments, duplicate-key comments, case-variant keyword keys,
+  comment-spacing column, BOM schema and `rules`/`version` arguments.
+
 ## 0.1.22 — 2026-12-24
 
 Second adversarial audit (100 groups, 1,348 checks) over previously untested
