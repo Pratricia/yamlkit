@@ -13,10 +13,10 @@ a ninth one.
 
 ## Status
 
-- 161 unit/CLI tests and one README doctest, all passing
+- 169 unit/CLI tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
-- published on mooncakes.io as `Pratricia/yamlkit@0.1.21`
+- published on mooncakes.io as `Pratricia/yamlkit@0.1.22`
 
 ## Why another YAML project
 
@@ -243,7 +243,8 @@ capped at 100000 so a typo cannot allocate an enormous padding array. A key
 created by `set` is plain when safe and double-quoted otherwise (`a: b`,
 `#hash`, `*star`, `true`, `1`, empty), so it cannot produce a broken mapping
 line. Replacing the root with `set $ VALUE` keeps the document's leading
-comments, anchors, tags and `---` / `...` markers.
+comments, anchors, `---` / `...` markers and tags that still apply to the new
+value (a `!!map` tag is dropped if the new root is a scalar).
 
 Editing keeps what it was not asked to change: comments, anchors, tags and
 same-line trailing comments all come back. A `$` path is not involved; the
@@ -527,8 +528,8 @@ comment directly above the first key of a nested block, or between sequence
 items, is parsed away. `comment.mbt` walks the source once, uses indentation
 and key paths to decide which node each standalone comment belongs to, and
 attaches it to that node's `before` list. Formatting then moves comments with
-their keys; editing rewrites them untouched. A `#` inside a block scalar is
-data and is skipped by the pass.
+their keys; editing rewrites them untouched. A `#` inside a block scalar or a
+multi-line quoted scalar is data and is skipped by the pass.
 
 **Text order is lexicographic.** MoonBit's `String::compare` orders by length
 before content, so `"b" > "aa"`. A key sorter built on it produced `kind`,
@@ -750,12 +751,12 @@ Out: a new YAML parser, a language server, full JSON Schema, a general YAML
 
 ### Verification
 
-- `moon check --deny-warn`, `moon fmt` clean; 161 tests plus a README doctest, 162 in total.
+- `moon check --deny-warn`, `moon fmt` clean; 169 tests plus a README doctest, 170 in total.
 - External validation and non-small stress evidence: `docs/validation.md`
   (406-case YAML Test Suite audit, 360-run randomized PyYAML corpus, 20k-key /
   30k-item / 10k-comment / 1k-document / indent-4 record fixtures via
-  `bench/` and `scripts/stress.sh`, plus a 30-group / 592-check
-  claim-vs-behaviour adversarial audit).
+  `bench/` and `scripts/stress.sh`, plus 30-group / 592-check and
+  100-group / 1,348-check claim-vs-behaviour adversarial audits).
 - `examples/` are exercised by the CI smoke test: lint, `--fix`, format
   idempotency, get/set/merge/diff/check/gen; the smoke script also checks
   symlink refusal, control characters, per-rule config, invalid config and
@@ -782,7 +783,7 @@ published APIs, with licences recorded below.
 |---|---|
 | 01 MoonBit-first | every line of implementation is MoonBit; no wrappers around another language's binary |
 | 02 public repo, steady commits | <https://github.com/Pratricia/yamlkit> |
-| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 162 tests, CI, stress fixtures |
+| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 170 tests, CI, stress fixtures |
 | 04 substantial addition | new published toolkit; the three existing YAML CLIs convert, demo or check one domain (table above) |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
 | 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md`, `docs/comparison.md`, `docs/testing.md`, `SECURITY.md` and `#proposal` above |

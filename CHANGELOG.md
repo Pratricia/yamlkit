@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.1.22 — 2026-12-24
+
+Second adversarial audit (100 groups, 1,348 checks) over previously untested
+edges:
+
+- **`--quotes single` no longer rewrites line-break controls.** CR, NEL,
+  U+2028 and U+2029 in strings are YAML line breaks; single-quoted emission
+  normalised them and changed data (`--debug-check` refused, but plain `fmt`
+  would write). Those strings now fall back to double quotes.
+- **Comments on a sorted first key in a sequence item stay valid.** Inline
+  `- key: value` cannot hold a leading comment: the emitter wrote
+  `-   # comment` then an unindented key. Such items now use the non-compact
+  `-` line, and `attach_comments` tracks bare `-` items as well as nested
+  quoted scalars so comments stay idempotent.
+- **Lines starting with `#` inside multi-line quoted scalars are data.** The
+  comment pass treated them as standalone comments and duplicated them; it
+  now tracks block-context quote state across lines.
+- **Bracketed path segments decode escapes.** `$["a\"b"]` and `$['it''s']`
+  now scan the closing bracket with quote escapes/doubled quotes, matching
+  the unquoted segment syntax.
+- **Fractional sexagesimals are linted.** `1:30.5` is a YAML 1.1
+  sexagesimal float; `sexagesimal` now accepts an optional fractional part.
+- **Root tag compatibility on `set $`.** Replacing `&root !!map` with a
+  scalar keeps the anchor but drops the incompatible `!!map` tag instead of
+  writing invalid `!!map &root 5`; same-kind replacements keep both.
+- **`diff` compares a single document with a stream positionally.** When
+  either side holds several documents both sides use the document sequence,
+  so adding a second document is `+ [1]`, not a whole-root replacement.
+- **CLI config and help edges.** Config files with a UTF-8 BOM load cleanly;
+  `version --help` prints usage and `version` rejects stray arguments; set,
+  unset and merge help text names the documented `--in-place` alias.
+- Docs corrected: `--quotes minimal` keeps existing quotes (adding quotes only
+  where required), `--quotes single` fallback, `comment-spacing` standalone
+  scope, and compatible root tags.
+- 170 tests (up from 162): line-break quote fallback, sorted sequence-item
+  comments, multi-line quoted `#` data, bracketed path escapes, root tag
+  compatibility, fractional sexagesimal, BOM config, `version` arguments and
+  positional single-vs-stream diff.
+
 ## 0.1.21 — 2026-12-24
 
 Adversarial claim-vs-behaviour audit (30 groups, 592 checks):
