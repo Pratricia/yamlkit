@@ -739,8 +739,12 @@ pub fn attach_comments(
   let blocks = block_scalar_lines(normalised)
   let lines = split_lines(normalised)
   let attached : Array[Array[(Array[Segment], Array[String])]] = []
+  let root_remove : Array[Array[String]] = []
+  let root_add : Array[Array[String]] = []
   for _ in 0..<documents.length() {
     attached.push([])
+    root_remove.push([])
+    root_add.push([])
   }
   let frames : Array[CommentFrame] = []
   let mut pending : Array[String] = []
@@ -748,6 +752,12 @@ pub fn attach_comments(
   let mut pending_indent = -1
   let mut doc = 0
   let mut document_started = false
+  // `moonyaml` puts comments that follow a `---` and precede the first node
+  // into the document's leading `before` block, exactly like comments before
+  // the marker.  Only the ones before the marker are document headers; the
+  // ones after it sit above the first key and must follow that key when keys
+  // are sorted (and must not move above `---` on the next format).
+  let mut after_marker = false
   let mut flow_active = false
   let mut flow_depth = 0
   let mut flow_quote = '\u{0}'
@@ -792,7 +802,13 @@ pub fn attach_comments(
         } else if doc + 1 < documents.length() {
           doc = doc + 1
         }
+      } else if pending.length() > 0 {
+        // Comments before a `---` marker are document headers.  The parser does
+        // not keep them, so remember them for the document's leading block.
+        root_add[doc] = append_lines(root_add[doc], pending)
+        pending = []
       }
+      after_marker = trimmed.has_prefix("---")
       frames.clear()
       pending_parent = None
       pending_indent = -1
@@ -811,9 +827,16 @@ pub fn attach_comments(
       continue
     }
     // The parser already keeps the comment block that opens a document; adding
-    // it again would print it twice.
+    // it again would print it twice.  A comment block after `---` before the
+    // first node is kept there too, but it belongs to that node, so move it
+    // out of the document header (and remember to remove it from the header).
+    let was_started = document_started
     if pending.length() > 0 && all_present(documents[doc].before, pending) {
-      pending = []
+      if after_marker && !was_started {
+        root_remove[doc] = append_lines(root_remove[doc], pending)
+      } else {
+        pending = []
+      }
     }
     document_started = true
     let indent = leading_spaces(line)
@@ -927,7 +950,15 @@ pub fn attach_comments(
       let (segments, comments) = entry
       comment_trie_insert(trie, segments, comments)
     }
-    out.push(comment_trie_apply(documents[n], trie))
+    let kept = only_new(root_remove[n], documents[n].before)
+    let extra = only_new(kept, root_add[n])
+    let before = append_lines(extra, kept)
+    let root = if before.length() > 0 || documents[n].before.length() > 0 {
+      with_before(documents[n], before)
+    } else {
+      documents[n]
+    }
+    out.push(comment_trie_apply(root, trie))
   }
   out
 }

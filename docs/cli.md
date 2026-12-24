@@ -136,7 +136,10 @@ accepts `yaml`, `json` and `raw`.
 `get` resolves aliases and YAML merge keys before selecting the path, so a key
 inherited through `<<: *defaults` or `<<: [*a, *b]` is readable. A quoted
 `"<<"` key stays a literal key. Explicit keys win over merged keys, and earlier
-sources in a merge sequence win over later ones.
+sources in a merge sequence win over later ones. Alias expansion is bounded
+(64 hops, 10,000 visited nodes); a cycle, a missing anchor or an expansion
+over a limit resolves to `null` rather than looping or expanding without
+bound (see `docs/design.md`).
 
 ## set
 
@@ -149,8 +152,10 @@ intermediate mappings are created, so `set a.b.c 1` works on a document with
 only `a`. The value is read as YAML: `42` becomes a number, `true` a boolean,
 `text` a string.
 
-On a stream, only document N changes; every other document is written back
-untouched. An index past the end is a usage error (`2`). A sequence index in
+On a stream, only document N's value changes. Every other document keeps its
+content, comments and `---`/`...` markers, though the stream is re-emitted from
+the parsed trees so whitespace inside those documents may be normalised. An
+index past the end is a usage error (`2`). A sequence index in
 the path may be at most `100000` (a larger index is rejected with exit `2`
 rather than allocating a huge array of nulls), and an edit whose result would
 leave an alias `*name` without its anchor is refused with exit `2`.

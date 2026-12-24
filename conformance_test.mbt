@@ -382,7 +382,7 @@ test "conformance: multi-document leading comments do not add empty docs" {
   let style = @yamlkit.default_style()
   let source = "---\n# before a\na: 1\n---\n# before b\nb: 2\n"
   let formatted = @yamlkit.format_source(source, style)
-  assert_eq(formatted, "# before a\n---\na: 1\n# before b\n---\nb: 2\n")
+  assert_eq(formatted, "---\n# before a\na: 1\n---\n# before b\nb: 2\n")
   assert_eq(@yamlkit.format_source(formatted, style), formatted)
   let (diagnostics, _) = @yamlkit.lint_source(
     @yamlkit.LintConfig::new(),
@@ -390,6 +390,20 @@ test "conformance: multi-document leading comments do not add empty docs" {
     formatted,
   )
   assert_false(has_rule(diagnostics, "empty-document"))
+}
+
+///|
+test "conformance: comments after a document marker follow sorted keys" {
+  let style = @yamlkit.style_from_options(2, "block", "minimal", true)
+  let source = "---\n# zed\nz: 1\n# alpha\na: 2\n"
+  let formatted = @yamlkit.format_source(source, style)
+  assert_eq(formatted, "---\n# alpha\na: 2\n# zed\nz: 1\n")
+  assert_eq(@yamlkit.format_source(formatted, style), formatted)
+  // A comment before `---` is still a document header and stays there.
+  let with_header = "# header\n---\n# zed\nz: 1\n# alpha\na: 2\n"
+  let formatted_header = @yamlkit.format_source(with_header, style)
+  assert_eq(formatted_header, "# header\n---\n# alpha\na: 2\n# zed\nz: 1\n")
+  assert_eq(@yamlkit.format_source(formatted_header, style), formatted_header)
 }
 
 ///|

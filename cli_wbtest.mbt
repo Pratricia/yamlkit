@@ -575,7 +575,7 @@ test "cli: fmt keeps multi-document comments without a phantom document" {
   let target = "\{dir}/multi-comment.yaml"
   write_text(target, "---\n# before a\na: 1\n---\n# before b\nb: 2\n")
   assert_eq(run(["fmt", "-w", target]), 0)
-  assert_eq(read_text(target), "# before a\n---\na: 1\n# before b\n---\nb: 2\n")
+  assert_eq(read_text(target), "---\n# before a\na: 1\n---\n# before b\nb: 2\n")
   assert_eq(run(["lint", "--min-severity", "warning", target]), 0)
 }
 

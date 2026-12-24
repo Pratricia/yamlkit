@@ -212,7 +212,10 @@ error. `merge` is the exception: it refuses a stream rather than merging the
 first document and dropping the rest. `emit_stream` checks for a `---`
 marker after leading comment lines, not only at the first byte; a document
 whose leading comment was emitted before its own marker used to receive a
-second marker and become an empty document.
+second marker and become an empty document. The untouched documents are
+re-emitted from their parsed trees as well, so their values, comments and
+markers are preserved while whitespace may be normalised; edits rewrite the
+tree, not the original bytes.
 
 Edits check `dangling_aliases` before writing: if `set`, `unset` or `merge`
 would remove an anchor while an alias still references it, the command exits

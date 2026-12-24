@@ -509,10 +509,46 @@ fn new_key_node(name : String) -> @yaml.Node {
 }
 
 ///|
+/// Comments that sit in front of the old root's first child.  With an explicit
+/// `---` these are parsed as the document header by the tree parser and are
+/// reattached to the first key by `attach_comments`; replacing the root should
+/// still keep them as leading comments rather than dropping them with the key.
+fn leading_child_comments(node : @yaml.Node) -> Array[String] {
+  match node.kind {
+    @yaml.Kind::Mapping(pairs) =>
+      if pairs.length() > 0 && pairs[0].0.before.length() > 0 {
+        pairs[0].0.before
+      } else {
+        []
+      }
+    @yaml.Kind::Sequence(items) =>
+      if items.length() > 0 && items[0].before.length() > 0 {
+        items[0].before
+      } else {
+        []
+      }
+    _ => []
+  }
+}
+
+///|
 /// Setting the root replaces the document value but keeps the document's own
 /// leading comments, anchors, tags and `---` / `...` markers.
 fn keep_root_meta(new_node : @yaml.Node, old : @yaml.Node) -> @yaml.Node {
   let kept = keep_meta(new_node, old)
+  let leading = leading_child_comments(old)
+  let before = if leading.length() > 0 {
+    let out : Array[String] = []
+    for comment in kept.before {
+      out.push(comment)
+    }
+    for comment in only_new(kept.before, leading) {
+      out.push(comment)
+    }
+    out
+  } else {
+    kept.before
+  }
   {
     kind: kept.kind,
     text: kept.text,
@@ -520,7 +556,7 @@ fn keep_root_meta(new_node : @yaml.Node, old : @yaml.Node) -> @yaml.Node {
     flow: kept.flow,
     anchor: kept.anchor,
     tag: kept.tag,
-    before: kept.before,
+    before,
     after: kept.after,
     explicit: old.explicit,
     closed: old.closed,
