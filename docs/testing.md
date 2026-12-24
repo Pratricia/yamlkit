@@ -60,9 +60,9 @@ assert properties:
   re-loaded; zero semantic differences remained after the flow-layout fix.
   The fixed cases from that audit live in `conformance_test.mbt`. A larger
   0.1.20 audit covered 120 documents × 3 profiles (360 runs, 0 failures) and
-  the 406-case YAML Test Suite; 0.1.21 and 0.1.22 added 30-group / 592-check
-  and 100-group / 1,348-check claim-vs-behaviour audits. See
-  [`docs/validation.md`](validation.md).
+  the 406-case YAML Test Suite; 0.1.21–0.1.23 added three claim-vs-behaviour
+  audits: 30 groups / 592 checks, 100 groups / 1,348 checks and 100 groups /
+  1,455 checks. See [`docs/validation.md`](validation.md).
 
 `docs/rules.md` explains each rule, and every rule has at least one test
 where it fires and one where a nearby valid input stays silent (block

@@ -4,7 +4,7 @@
 ///|
 /// The version printed by `yamlkit version`.  Kept in step with `moon.mod` by
 /// a test.
-pub let version : String = "0.1.22"
+pub let version : String = "0.1.23"
 
 ///|
 /// The name the tool answers to.
@@ -963,7 +963,7 @@ fn format_preserves_value(before : String, after : String) -> Bool {
   for i in 0..<left_docs.length() {
     let left = resolve_aliases(left_docs[i]).to_json()
     let right = resolve_aliases(right_docs[i]).to_json()
-    if !left.equal(right) {
+    if !json_equal(left, right) {
       return false
     }
   }
@@ -1058,7 +1058,7 @@ fn cmd_lint(args : Array[String]) -> Int32 {
   }
   if wants_help(opts) {
     print_out(
-      "Usage: yamlkit lint [--config FILE] [--no-config] [--exclude GLOB]... [--format text|json|sarif|github] [--min-severity LEVEL] [--fix] [--list-files] [-q] FILE...",
+      "Usage: yamlkit lint [--config FILE] [--no-config] [--exclude GLOB|--ignore GLOB]... [--format text|json|sarif|github] [--min-severity LEVEL] [--max-severity LEVEL] [--fix] [--list-files] [-q|--quiet] [--strict] FILE...",
     )
     return 0
   }
@@ -1187,7 +1187,7 @@ fn cmd_fmt(args : Array[String]) -> Int32 {
   }
   if wants_help(opts) {
     print_out(
-      "Usage: yamlkit fmt [--indent N] [--layout block|flow|auto] [--quotes minimal|single|double] [--sort|--no-sort] [--config FILE] [--no-config] [--exclude GLOB]... [--check] [--diff|-d] [--list-different|-l] [--debug-check] [-w|--write] FILE...",
+      "Usage: yamlkit fmt [--indent N] [--layout block|flow|auto] [--quotes minimal|single|double] [--sort|--no-sort] [--config FILE] [--no-config] [--exclude GLOB|--ignore GLOB]... [--check] [--diff|-d] [--list-different|-l] [--debug-check] [-w|--write] FILE...",
     )
     return 0
   }
@@ -1251,7 +1251,7 @@ fn cmd_fmt(args : Array[String]) -> Int32 {
       Some(source) => {
         let formatted = format_source(source, style) catch {
           _ => {
-            eprintln("\{program_name}: \{path}: cannot parse YAML")
+            eprintln("\{program_name}: \{path}: cannot parse or format YAML")
             failed = true
             ""
           }
@@ -1811,7 +1811,7 @@ fn cmd_check(args : Array[String]) -> Int32 {
   }
   if wants_help(opts) {
     print_out(
-      "Usage: yamlkit check --schema <schema.yaml> [--format text|json] [--config FILE] [--no-config] [--exclude GLOB]... <file...>",
+      "Usage: yamlkit check --schema <schema.yaml> [--format text|json] [--config FILE] [--no-config] [--exclude GLOB|--ignore GLOB]... <file...>",
     )
     return 0
   }
@@ -1830,7 +1830,7 @@ fn cmd_check(args : Array[String]) -> Int32 {
     Some(source) => source
     None => return 2
   }
-  let schema = @yaml.loads(schema_source) catch {
+  let schema = @yaml.loads(strip_bom(schema_source)) catch {
     _ => return fails("check", "cannot parse the schema")
   }
   let cache : ConfigCache = { texts: Map([]), }
@@ -2054,6 +2054,9 @@ fn cmd_rules(args : Array[String]) -> Int32 {
   if wants_help(opts) {
     print_out("Usage: yamlkit rules")
     return 0
+  }
+  if opts.positional.length() > 0 {
+    return fails("rules", "rules takes no arguments")
   }
   for i in 0..<rule_catalog.length() {
     let (name, severity, description) = rule_catalog[i]

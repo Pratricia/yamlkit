@@ -963,3 +963,95 @@ test "conformance: fractional sexagesimal is reported" {
   )
   assert_true(has_rule(diagnostics, "sexagesimal"))
 }
+
+///|
+test "conformance: NaN compares equal to NaN in diff and debug-check" {
+  let node = @yamlkit.parse_documents("---\na: .nan\n")[0]
+  assert_eq(@yamlkit.diff_nodes(node, node).length(), 0)
+  let style = @yamlkit.default_style()
+  let formatted = @yamlkit.format_source("---\na: .nan\n", style)
+  assert_eq(formatted, "---\na: .nan\n")
+  let before = @yamlkit.resolve_aliases(node)
+  let after = @yamlkit.resolve_aliases(@yamlkit.parse_documents(formatted)[0])
+  assert_true(@yamlkit.json_equal(before.to_json(), after.to_json()))
+}
+
+///|
+test "conformance: sort never moves an alias before its anchor" {
+  let style = @yamlkit.style_from_options(2, "block", "minimal", true)
+  let source = "---\nseq: [&a one, *a]\nnested: [[*a]]\n"
+  let formatted = @yamlkit.format_source(source, style)
+  assert_true(formatted.find("seq:") < formatted.find("nested:"))
+  assert_eq(@yamlkit.format_source(formatted, style), formatted)
+  let node = @yamlkit.resolve_aliases(@yamlkit.parse_documents(formatted)[0])
+  assert_eq(
+    @yamlkit.get_path(node, @yamlkit.parse_path("nested[0][0]")).unwrap().text,
+    "one",
+  )
+}
+
+///|
+test "conformance: output escapes control and line-separator characters" {
+  let source = "---\na: \"x\\x7fy\\u0085z\\u2028w\\u2029v\"\n"
+  let style = @yamlkit.default_style()
+  let before = @yamlkit.resolve_aliases(@yamlkit.parse_documents(source)[0])
+  let formatted = @yamlkit.format_source(source, style)
+  for needle in ["\\x7f", "\\x85", "\\u2028", "\\u2029"] {
+    assert_true(formatted.contains(needle))
+  }
+  let after = @yamlkit.resolve_aliases(@yamlkit.parse_documents(formatted)[0])
+  assert_eq(@yamlkit.to_json_text(after, 2), @yamlkit.to_json_text(before, 2))
+  assert_eq(@yamlkit.format_source(formatted, style), formatted)
+}
+
+///|
+test "conformance: empty document comments are owned once" {
+  let source = "---\n# first\n---\n# second\na: 1\n"
+  let style = @yamlkit.default_style()
+  let formatted = @yamlkit.format_source(source, style)
+  assert_eq(formatted, "# first\n---\n\n---\n# second\na: 1\n")
+  assert_eq(@yamlkit.format_source(formatted, style), formatted)
+  assert_eq(@yamlkit.parse_documents(formatted).length(), 2)
+}
+
+///|
+test "conformance: duplicate-key comments stay once under sort" {
+  let source = "---\n# top\ndup: 1\n# mid\nother: 2\n# dup note\ndup: 3\n"
+  let style = @yamlkit.style_from_options(2, "block", "minimal", true)
+  let formatted = @yamlkit.format_source(source, style)
+  assert_eq(
+    formatted, "---\n# top\ndup: 1\n# dup note\ndup: 3\n# mid\nother: 2\n",
+  )
+  assert_eq(@yamlkit.format_source(formatted, style), formatted)
+}
+
+///|
+test "conformance: set_path quotes case variants of YAML keywords" {
+  let node = @yaml.parse("---\na: 1\n")
+  for key in ["Null", "TRUE", "FALSE", "Yes", "No", "On", "Off"] {
+    let updated = @yamlkit.set_path(
+      node,
+      [@yamlkit.Key(key)],
+      @yamlkit.value_from_text("x"),
+    )
+    let text = @yamlkit.to_yaml(updated)
+    let reparsed = @yaml.parse(text) catch { _ => @yaml.Node::map([]) }
+    assert_true(@yamlkit.get_path(reparsed, [@yamlkit.Key(key)]) is Some(_))
+  }
+}
+
+///|
+test "conformance: comment-spacing column ignores trailing whitespace" {
+  let (diagnostics, _) = @yamlkit.lint_source(
+    @yamlkit.LintConfig::new(),
+    "t.yaml",
+    "---\n#bad  \n",
+  )
+  let mut column = 0
+  for d in diagnostics {
+    if d.rule == "comment-spacing" {
+      column = d.column
+    }
+  }
+  assert_eq(column, 1)
+}

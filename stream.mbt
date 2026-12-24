@@ -71,13 +71,18 @@ pub fn emit_stream(
     return ""
   }
   let emit_one = fn(document : @yaml.Node) -> String {
-    if level == 2 && !has_compact_break_comments(document) {
-      @yaml.emit(document, indent=level)
+    let ph = choose_escape_placeholders(document)
+    let prepared = force_double_unsafe_scalars(document, ph)
+    if level == 2 && !has_compact_break_comments(prepared) {
+      escape_output_controls(@yaml.emit(prepared, indent=level), ph)
     } else {
-      let marked = mark_compact_sequence_items(document, level != 2)
-      @yaml.emit(marked, indent=level).replace_all(
-        old=" " + compact_break_tag,
-        new="",
+      let marked = mark_compact_sequence_items(prepared, level != 2)
+      escape_output_controls(
+        @yaml.emit(marked, indent=level).replace_all(
+          old=" " + compact_break_tag,
+          new="",
+        ),
+        ph,
       )
     }
   }

@@ -526,19 +526,6 @@ fn only_new(
 }
 
 ///|
-fn all_present(existing : Array[String], comments : Array[String]) -> Bool {
-  if comments.length() == 0 {
-    return false
-  }
-  for comment in comments {
-    if !existing.contains(comment) {
-      return false
-    }
-  }
-  true
-}
-
-///|
 /// A trie of comment attachment paths.  Older code attached one comment at a
 /// time by walking the whole document for each entry, which is quadratic on a
 /// file with thousands of commented keys; collecting them into a trie lets
@@ -603,15 +590,41 @@ fn comment_trie_apply(node : @yaml.Node, trie : CommentTrie) -> @yaml.Node {
   match base.kind {
     @yaml.Kind::Mapping(pairs) => {
       let out : Array[(@yaml.Node, @yaml.Node)] = []
+      // A path addresses a key name.  With duplicate keys every pair shares
+      // that path; apply the comments to the first occurrence only, or the
+      // same comment would be copied onto every duplicate and grow on each
+      // format.
+      let applied : Map[String, Unit] = Map([])
+      // Comments the parser already kept on any duplicate pair; a comment in
+      // the trie for this key is added to the first pair only when no pair
+      // already carries it.
+      let existing : Map[String, Array[String]] = Map([])
+      for pair in pairs {
+        let name = key_text(pair.0)
+        let collected = match existing.get(name) {
+          Some(comments) => comments
+          None => []
+        }
+        existing[name] = append_lines(collected, pair.0.before)
+      }
       for pair in pairs {
         let (key, value) = pair
-        match trie.keys.get(key_text(key)) {
+        let name = key_text(key)
+        let child = if applied.contains(name) {
+          None
+        } else {
+          applied[name] = ()
+          trie.keys.get(name)
+        }
+        match child {
           Some(child) => {
-            let new_key = if child.comments.length() > 0 {
-              with_before(
-                key,
-                append_lines(key.before, only_new(key.before, child.comments)),
-              )
+            let already = match existing.get(name) {
+              Some(comments) => comments
+              None => []
+            }
+            let fresh = only_new(already, child.comments)
+            let new_key = if fresh.length() > 0 {
+              with_before(key, append_lines(key.before, fresh))
             } else {
               key
             }
@@ -779,11 +792,9 @@ pub fn attach_comments(
   let blocks = block_scalar_lines(normalised)
   let lines = split_lines(normalised)
   let attached : Array[Array[(Array[Segment], Array[String])]] = []
-  let root_remove : Array[Array[String]] = []
   let root_add : Array[Array[String]] = []
   for _ in 0..<documents.length() {
     attached.push([])
-    root_remove.push([])
     root_add.push([])
   }
   let frames : Array[CommentFrame] = []
@@ -792,6 +803,7 @@ pub fn attach_comments(
   let mut pending_indent = -1
   let mut doc = 0
   let mut document_started = false
+  let mut doc_opened = false
   // `moonyaml` puts comments that follow a `---` and precede the first node
   // into the document's leading `before` block, exactly like comments before
   // the marker.  Only the ones before the marker are document headers; the
@@ -840,21 +852,48 @@ pub fn attach_comments(
       continue
     }
     if trimmed.has_prefix("---") || trimmed == "..." {
+      let is_start = trimmed.has_prefix("---")
       if document_started {
-        if pending.length() > 0 && doc + 1 < documents.length() {
+        if is_start && pending.length() > 0 && doc + 1 < documents.length() {
           doc = doc + 1
           attached[doc].push(([], pending))
           pending = []
         } else if doc + 1 < documents.length() {
           doc = doc + 1
         }
-      } else if pending.length() > 0 {
-        // Comments before a `---` marker are document headers.  The parser does
-        // not keep them, so remember them for the document's leading block.
-        root_add[doc] = append_lines(root_add[doc], pending)
-        pending = []
+        // `---` opens the next document; `...` ends one and the following
+        // document is not opened until a marker/content appears.
+        doc_opened = is_start
+      } else if is_start && doc_opened {
+        // Another `---` while the current document has no content: close an
+        // empty document and open the next one at this marker.
+        if pending.length() > 0 {
+          root_add[doc] = append_lines(root_add[doc], pending)
+          pending = []
+        }
+        if doc + 1 < documents.length() {
+          doc = doc + 1
+        }
+        doc_opened = true
+      } else if is_start {
+        // First `---` of this document; comments before it are its header.
+        if pending.length() > 0 {
+          root_add[doc] = append_lines(root_add[doc], pending)
+          pending = []
+        }
+        doc_opened = true
+      } else {
+        // `...` while no content has been seen closes an empty document.
+        if pending.length() > 0 {
+          root_add[doc] = append_lines(root_add[doc], pending)
+          pending = []
+        }
+        if doc + 1 < documents.length() {
+          doc = doc + 1
+        }
+        doc_opened = false
       }
-      after_marker = trimmed.has_prefix("---")
+      after_marker = is_start
       frames.clear()
       pending_parent = None
       pending_indent = -1
@@ -872,19 +911,17 @@ pub fn attach_comments(
       pending.push(strip_hash(trimmed))
       continue
     }
-    // The parser already keeps the comment block that opens a document; adding
-    // it again would print it twice.  A comment block after `---` before the
-    // first node is kept there too, but it belongs to that node, so move it
-    // out of the document header (and remember to remove it from the header).
-    let was_started = document_started
-    if pending.length() > 0 && all_present(documents[doc].before, pending) {
-      if after_marker && !was_started {
-        root_remove[doc] = append_lines(root_remove[doc], pending)
-      } else {
-        pending = []
-      }
+    // A comment block before the first content of a document without a `---`
+    // (or before its marker) is that document's header.  Comments after `---`
+    // sit above the first node and are attached to it below.  The upstream
+    // parser's own `before` list is ignored because it copies empty-document
+    // comments into every neighbouring document; this scan owns the headers.
+    if pending.length() > 0 && !after_marker && !document_started {
+      root_add[doc] = append_lines(root_add[doc], pending)
+      pending = []
     }
     document_started = true
+    doc_opened = true
     let indent = leading_spaces(line)
     if pending_parent is Some(parent) && indent > pending_indent {
       let kind = if trimmed.has_prefix("-") { 2 } else { 1 }
@@ -1005,14 +1042,7 @@ pub fn attach_comments(
       let (segments, comments) = entry
       comment_trie_insert(trie, segments, comments)
     }
-    let kept = only_new(root_remove[n], documents[n].before)
-    let extra = only_new(kept, root_add[n])
-    let before = append_lines(extra, kept)
-    let root = if before.length() > 0 || documents[n].before.length() > 0 {
-      with_before(documents[n], before)
-    } else {
-      documents[n]
-    }
+    let root = with_before(documents[n], root_add[n])
     out.push(comment_trie_apply(root, trie))
   }
   out

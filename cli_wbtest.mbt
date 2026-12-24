@@ -832,3 +832,20 @@ test "cli: diff compares one document against a stream by position" {
     _ => abort("expected an addition at [1]")
   }
 }
+
+///|
+test "cli: check accepts a schema with a UTF-8 BOM" {
+  let dir = "\{scratch_dir()}/bom-schema"
+  ensure_cli_dir(dir)
+  let schema = "\{dir}/schema.yaml"
+  write_text(schema, "\u{FEFF}type: object\nrequired: [a]\n")
+  let data = "\{dir}/data.yaml"
+  write_text(data, "---\na: 1\n")
+  assert_eq(run(["check", "--no-config", "--schema", schema, data]), 0)
+}
+
+///|
+test "cli: rules and version reject stray arguments" {
+  assert_eq(run(["rules", "extra"]), 2)
+  assert_eq(run(["rules", "--help"]), 0)
+}

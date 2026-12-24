@@ -41,6 +41,8 @@ pub fn get_path(@moonyaml.Node, Array[Segment]) -> @moonyaml.Node?
 
 pub fn ignore_patterns_from_yaml(String) -> Array[String]
 
+pub fn json_equal(@json.Json, @json.Json) -> Bool
+
 pub fn json_escape(StringView) -> String
 
 pub fn key_text(@moonyaml.Node) -> String

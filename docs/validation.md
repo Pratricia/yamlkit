@@ -243,7 +243,61 @@ After fixes, all 100 groups / 1,348 checks pass, together with the 592
 checks of the first audit, 170 MoonBit tests, `scripts/smoke.sh`,
 `scripts/stress.sh` and the 360-run PyYAML corpus.
 
-## 7. Honest limits
+## 7. Third adversarial audit: 100 groups (0.1.23)
+
+A third temporary Python harness ran **100 groups / 1,455 assertions** on
+2026-12-24 over deeper edges not exercised before:
+
+| Groups | Area |
+|---|---|
+| 1–20 | Block scalar headers/chomping/explicit indent, empty/folded blocks, all YAML double-quote escapes, single-quoted folding, multiline plain scalars, YAML 1.1/1.2 scalar spellings, flow trailing commas/anchors/tags, block indentation shapes, explicit/complex keys, multi-doc markers, directives, anchor redefinition and merge keys, cycles/dangling aliases, empty/comment-only documents, BOM/CR/CRLF/Unicode, weird keys, parser-risk inputs |
+| 21–40 | Duplicate-key comments and sorting, Unicode key order, EOF/comments between docs, flow anchors/merge keys, flow fallback, block-from-flow, quote matrix with controls, indent 999/1000, debug-check profile matrix, read-only directory modes, write failures/read-only/symlink, relative `--config`, README example output, trailing comments without newline, BOM/CRLF, empty docs, deep comment sorting, root tags/anchors |
+| 41–55 | Config severity/precedence, diagnostic columns/order, multi-file `--fix`, block-scalar `--fix`, trailing spaces inside quoted/flow/comments, Unicode line length, document start/empty docs, duplicate variants, nested key-order, truthy in keys/flow, comment/hyphen/empty-line edges, non-printable columns/code points, parse-error text passes, config ignore lists, all output formats on clean/multi-file |
+| 56–70 | `get --all` JSON/YAML/raw, path escapes/brackets/wildcards, scalar rendering and JSON indent, alias/merge/custom tags, `set` value parser (block/stream/collection/comment), 36 special new keys, wildcards/indexes, `set $` root tags/anchors/streams, `unset` sequence/map/anchor edges, stream comments/empty doc, `-i` BOM/CRLF/errors/symlink, malformed paths, alias/merge values, anchored edits, diff-path roundtrips |
+| 71–80 | Merge null/scalar/array roots, recursive append de-dupe, overlay anchors/dangling/cycles, `-i` BOM/CRLF/multiple overlays, dash filenames and config independence, mapping/array/stream diff edges, NaN/type/alias/merge/tag semantics, special-key diff paths |
+| 81–90 | `$ref` chains/siblings/root recursion/pointer escapes, type arrays/nullable/integer edges, multipleOf/Unicode/regex patterns, RFC 3339 lowercase/leap/space times, all formats, conditionals/dependencies/contains, schema BOM/CLI paths, alias/merge/cycle check, message paths and multi-doc JSON paths, regex subset rejection |
+| 91–100 | Generated MoonBit code compiled in fresh projects with `@json`, gen type/shape edge cases, info counts, global CLI/help/flag ordering, config discovery precedence + CRLF/BOM/exclude strings, 18 malformed config classes, file I/O/security/symlinks, resource limits (alias bombs, 300 levels, hostile regex), docs/rules/help/link contract matrix, and 100 new-seed random documents × 3 profiles (300 PyYAML roundtrips) |
+
+Real defects found and fixed:
+
+1. **Raw control/line-separator output.** `moonyaml` writes DEL, C1, CR and
+   NEL/LS/PS raw inside double quotes; DEL/C1 made invalid YAML and NEL/LS/PS
+   were line-wrapped with indentation spaces. Scalars with these characters
+   are now forced double-quoted, NEL/LS/PS use document-unique private-use
+   placeholders through emission, and all are emitted as `\xNN`/`\uNNNN`.
+2. **`--sort` could move an alias above its anchor.** A pair using `*a` could
+   be sorted before the sibling pair defining `&a`, breaking other readers.
+   A mapping whose sorted order would do that now keeps its input key order.
+3. **NaN compared unequal to itself.** `diff` on `.nan` vs itself reported a
+   change and `fmt --debug-check` rejected `.nan`; JSON comparisons now use
+   `json_equal`, treating NaN as equal to NaN.
+4. **Empty-doc comments were duplicated across documents.** The upstream
+   parser copies leading comments of an empty document into both neighbours;
+   comment ownership is now reconstructed by the lexical scan, with empty-doc
+   comments kept once.
+5. **Duplicate-key comments were copied to every pair and grew per format.**
+   A path now applies its comments once (first occurrence), respecting
+   comments the parser already kept on later duplicates.
+6. **`comment-spacing` column/fix corruption on trailing whitespace.** `#bad
+   \t` reported the trailing offset as the column and `--fix` inserted a space
+   inside the word (`#ba d`). The column is now leading indent + 1.
+7. **`set` left `Null`, `TRUE`, `FALSE`, `Yes`, `No`, `On`, `Off` unquoted
+   as new keys**, so they parsed as null/boolean keys. Keyword check is now
+   case-insensitive.
+8. **Schema files with a UTF-8 BOM were rejected** (`cannot parse the
+   schema`); the schema loader now strips a BOM like configs and data files.
+9. **`rules` ignored stray arguments** and help text omitted documented
+   `--ignore`, `--max-severity`, `--quiet`, `--strict` aliases; both fixed.
+10. Known upstream limit recorded: `lint` reports `parse-error` on a document
+    with multiple `%TAG` directives even though YAML allows them; `fmt`/`get`
+    still handle such documents. This comes from `community/yaml` 0.0.10.
+
+After fixes, all 100 groups / 1,455 checks pass, together with the earlier
+592- and 1,348-check audits, 179 MoonBit tests, `scripts/smoke.sh`,
+`scripts/stress.sh`, the 360-run PyYAML corpus and two compiled generated-code
+projects.
+
+## 8. Honest limits
 
 - `yamlkit` does not vendor a parser; parser-level conformance is bounded by
   `moonyaml` and `community/yaml`. The suite numbers above state exactly where

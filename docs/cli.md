@@ -97,6 +97,15 @@ entries), because the upstream emitter's compact `- key: value` form only
 preserves alignment at indent 2. The result is valid, semantic-preserving and
 idempotent for every indent from 1 to 1000.
 
+`--sort` never reorders a mapping in a way that would move an alias above the
+anchor it refers to; if sorting a mapping's keys would do that, that mapping
+keeps its input order (sorting still applies inside safe nested mappings and
+sequences). Strings containing control characters or YAML line-separator
+characters (CR, NEL, U+2028, U+2029, DEL, C0/C1 controls) are emitted as
+double-quoted scalars with `\xNN` / `\uNNNN` escapes even under
+`--quotes minimal`, so the output is valid YAML and survives other YAML
+readers.
+
 Without a read-only flag or `-w`, the formatted document goes to stdout.
 `--check`, `--diff` and `--list-different` never write to disk; a file that is
 already formatted produces no output. Formatting is idempotent and keeps

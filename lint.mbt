@@ -745,11 +745,16 @@ fn lint_text(
         second != '#' &&
         second != '!' &&
         config.severity("comment-spacing") != Off {
+        let mut indent = 0
+        while indent < chars.length() &&
+              (chars[indent] == ' ' || chars[indent] == '\t') {
+          indent = indent + 1
+        }
         diagnostics.push(
           Diagnostic::new(
             file,
             line_no,
-            chars.length() - tchars.length() + 1,
+            indent + 1,
             "comment-spacing",
             config.severity("comment-spacing"),
             "comment should start with `# `",

@@ -481,17 +481,12 @@ fn plain_key_safe(name : String) -> Bool {
       return false
     }
   }
-  match name {
-    "true"
-    | "false"
-    | "null"
-    | "yes"
-    | "no"
-    | "on"
-    | "off"
-    | "True"
-    | "False"
-    | "NULL" => false
+  let lower = StringBuilder()
+  for c in chars {
+    lower.write_char(c.to_ascii_lowercase())
+  }
+  match lower.to_string() {
+    "true" | "false" | "null" | "yes" | "no" | "on" | "off" => false
     _ => true
   }
 }
@@ -827,11 +822,59 @@ fn unset_at(
 /// on a nested alias bomb.  Aliases compare by anchor name; mappings compare
 /// without depending on key order, matching the JSON-level comparison the
 /// merge command documents.
+
+///|
+/// JSON value equality with a total treatment of NaN: two NaN numbers are
+/// equal for structural comparisons (`diff`, merge de-duping and
+/// `fmt --debug-check`), while NaN never equals a finite number or infinity.
+pub fn json_equal(a : @json.Json, b : @json.Json) -> Bool {
+  match (a, b) {
+    (@json.Json::Number(x, ..), @json.Json::Number(y, ..)) =>
+      (x != x && y != y) || x == y
+    (@json.Json::Array(xs), @json.Json::Array(ys)) =>
+      if xs.length() != ys.length() {
+        false
+      } else {
+        let mut ok = true
+        for i in 0..<xs.length() {
+          if !json_equal(xs[i], ys[i]) {
+            ok = false
+            break
+          }
+        }
+        ok
+      }
+    (@json.Json::Object(xs), @json.Json::Object(ys)) => {
+      let xa = xs.to_array()
+      let ya = ys.to_array()
+      if xa.length() != ya.length() {
+        false
+      } else {
+        let mut ok = true
+        for entry in xa {
+          let (key, value) = entry
+          match ys.get(key) {
+            Some(other) => if !json_equal(value, other) { ok = false }
+            None => ok = false
+          }
+          if !ok {
+            break
+          }
+        }
+        ok
+      }
+    }
+    _ => a.equal(b)
+  }
+}
+
+///|
 fn node_structurally_equal(a : @yaml.Node, b : @yaml.Node) -> Bool {
   match (a.kind, b.kind) {
     (@yaml.Kind::Null, @yaml.Kind::Null) => true
     (@yaml.Kind::Bool(x), @yaml.Kind::Bool(y)) => x == y
-    (@yaml.Kind::Number(x), @yaml.Kind::Number(y)) => x == y
+    (@yaml.Kind::Number(x), @yaml.Kind::Number(y)) =>
+      (x != x && y != y) || x == y
     (@yaml.Kind::Str(x), @yaml.Kind::Str(y)) => x == y
     (@yaml.Kind::Alias(x), @yaml.Kind::Alias(y)) => x == y
     (@yaml.Kind::Sequence(left), @yaml.Kind::Sequence(right)) =>
@@ -1038,7 +1081,7 @@ fn diff_walk(
       }
     }
     _ =>
-      if !a.to_json().equal(b.to_json()) {
+      if !json_equal(a.to_json(), b.to_json()) {
         let name = if path.length() == 0 { "$" } else { path }
         out.push(Changed(name, a, b))
       }

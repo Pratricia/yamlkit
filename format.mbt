@@ -267,13 +267,285 @@ fn mark_compact_sequence_items(
 }
 
 ///|
-/// A single-quoted scalar normalises line breaks other than LF (CR, NEL,
-/// U+2028, U+2029), which would change the string.  Those strings fall back to
-/// double quotes so `--quotes single` never trades data for style.
-fn single_quote_unsafe(text : String) -> Bool {
+/// Characters that must be emitted as double-quoted escapes: YAML-forbidden
+/// C0/DEL/C1 controls, CR, and the YAML 1.1 line-break characters NEL, LS and
+/// PS (which read back as spaces or line breaks in other parsers if left raw).
+fn scalar_needs_double(text : String) -> Bool {
   for c in text {
-    if c == '\r' || c == '\u{85}' || c == '\u{2028}' || c == '\u{2029}' {
+    let code = c.to_int()
+    if code == 0x0D ||
+      code == 0x7F ||
+      (code < 0x20 && code != 0x09 && code != 0x0A) ||
+      (code >= 0x80 && code <= 0x9F) ||
+      code == 0x2028 ||
+      code == 0x2029 {
       return true
+    }
+  }
+  false
+}
+
+///|
+fn force_double_if_unsafe(node : @yaml.Node) -> @yaml.Node {
+  match node.kind {
+    @yaml.Kind::Str(text) =>
+      if scalar_needs_double(text) {
+        rebuild(node, node.kind, @yaml.ScalarStyle::Double, node.flow)
+      } else {
+        node
+      }
+    _ => node
+  }
+}
+
+///|
+/// Placeholder characters for NEL/LS/PS during emission.  The upstream
+/// emitter writes these raw and its line wrapper then treats them as breaks,
+/// adding indentation spaces to the decoded value; a private-use placeholder
+/// keeps them as ordinary characters until `escape_output_controls` turns
+/// them into `\x85` / `\u2028` / `\u2029` inside the double quotes.
+priv struct EscapePlaceholders {
+  nel : Char
+  ls : Char
+  ps : Char
+}
+
+///|
+fn collect_used_codes(node : @yaml.Node, used : Map[Int32, Unit]) -> Unit {
+  fn add_text(text : String, used : Map[Int32, Unit]) {
+    for c in text {
+      used[c.to_int()] = ()
+    }
+  }
+  add_text(node.text, used)
+  for c in node.before {
+    add_text(c, used)
+  }
+  match node.after {
+    Some(c) => add_text(c, used)
+    None => ()
+  }
+  match node.anchor {
+    Some(a) => add_text(a, used)
+    None => ()
+  }
+  match node.tag {
+    Some(t) => add_text(t, used)
+    None => ()
+  }
+  match node.kind {
+    @yaml.Kind::Mapping(pairs) =>
+      for pair in pairs {
+        collect_used_codes(pair.0, used)
+        collect_used_codes(pair.1, used)
+      }
+    @yaml.Kind::Sequence(items) =>
+      for item in items {
+        collect_used_codes(item, used)
+      }
+    _ => ()
+  }
+}
+
+///|
+fn choose_escape_placeholders(node : @yaml.Node) -> EscapePlaceholders {
+  let used : Map[Int32, Unit] = Map([])
+  collect_used_codes(node, used)
+  let mut base = 0xE000
+  while base <= 0xF8F0 &&
+        (
+          used.contains(base) ||
+          used.contains(base + 1) ||
+          used.contains(base + 2)
+        ) {
+    base = base + 3
+  }
+  {
+    nel: base.unsafe_to_char(),
+    ls: (base + 1).unsafe_to_char(),
+    ps: (base + 2).unsafe_to_char(),
+  }
+}
+
+///|
+fn replace_escape_controls(text : String, ph : EscapePlaceholders) -> String {
+  let out = StringBuilder()
+  for c in text {
+    if c == '\u{85}' {
+      out.write_char(ph.nel)
+    } else if c == '\u{2028}' {
+      out.write_char(ph.ls)
+    } else if c == '\u{2029}' {
+      out.write_char(ph.ps)
+    } else {
+      out.write_char(c)
+    }
+  }
+  out.to_string()
+}
+
+///|
+/// Force every unsafe scalar (keys included) to double-quoted style before
+/// emission; `escape_output_controls` then turns its raw characters into
+/// `\xNN`/`\uNNNN` escapes inside the quotes.
+fn force_double_unsafe_scalars(
+  node : @yaml.Node,
+  ph : EscapePlaceholders,
+) -> @yaml.Node {
+  match node.kind {
+    @yaml.Kind::Str(text) =>
+      if scalar_needs_double(text) {
+        let replaced = replace_escape_controls(text, ph)
+        {
+          ..node,
+          kind: @yaml.Kind::Str(replaced),
+          text: replaced,
+          style: @yaml.ScalarStyle::Double,
+        }
+      } else {
+        node
+      }
+    @yaml.Kind::Mapping(pairs) => {
+      let out : Array[(@yaml.Node, @yaml.Node)] = []
+      for pair in pairs {
+        out.push(
+          (
+            force_double_unsafe_scalars(pair.0, ph),
+            force_double_unsafe_scalars(pair.1, ph),
+          ),
+        )
+      }
+      rebuild(node, @yaml.Kind::Mapping(out), node.style, node.flow)
+    }
+    @yaml.Kind::Sequence(items) => {
+      let out : Array[@yaml.Node] = []
+      for item in items {
+        out.push(force_double_unsafe_scalars(item, ph))
+      }
+      rebuild(node, @yaml.Kind::Sequence(out), node.style, node.flow)
+    }
+    _ => node
+  }
+}
+
+///|
+fn hex_digit_at(n : Int32) -> Char {
+  let digits = "0123456789abcdef"
+  digits[n % 16].unsafe_to_char()
+}
+
+///|
+/// Escape raw characters that are forbidden or read back differently by
+/// other YAML readers.  All scalar nodes carrying them were forced to double
+/// quotes above, where `\xNN` / `\uNNNN` are valid escapes.
+fn escape_output_controls(text : String, ph : EscapePlaceholders) -> String {
+  let out = StringBuilder()
+  for c in text {
+    if c == ph.nel {
+      out.write_string("\\x85")
+    } else if c == ph.ls {
+      out.write_string("\\u2028")
+    } else if c == ph.ps {
+      out.write_string("\\u2029")
+    } else {
+      let code = c.to_int()
+      if code == 0x0D ||
+        code == 0x7F ||
+        (code < 0x20 && code != 0x09 && code != 0x0A) ||
+        (code >= 0x80 && code <= 0x9F) ||
+        code == 0x2028 ||
+        code == 0x2029 {
+        if code <= 0xFF {
+          out.write_string("\\x")
+          out.write_char(hex_digit_at(code / 16))
+          out.write_char(hex_digit_at(code))
+        } else {
+          out.write_string("\\u")
+          out.write_char(hex_digit_at(code / 4096))
+          out.write_char(hex_digit_at(code / 256))
+          out.write_char(hex_digit_at(code / 16))
+          out.write_char(hex_digit_at(code))
+        }
+      } else {
+        out.write_char(c)
+      }
+    }
+  }
+  out.to_string()
+}
+
+///|
+fn collect_node_anchors(node : @yaml.Node, out : Map[String, Unit]) -> Unit {
+  match node.anchor {
+    Some(name) => out[name] = ()
+    None => ()
+  }
+  match node.kind {
+    @yaml.Kind::Mapping(pairs) =>
+      for pair in pairs {
+        collect_node_anchors(pair.0, out)
+        collect_node_anchors(pair.1, out)
+      }
+    @yaml.Kind::Sequence(items) =>
+      for item in items {
+        collect_node_anchors(item, out)
+      }
+    _ => ()
+  }
+}
+
+///|
+fn collect_node_aliases(node : @yaml.Node, out : Array[String]) -> Unit {
+  match node.kind {
+    @yaml.Kind::Alias(name) => out.push(name)
+    @yaml.Kind::Mapping(pairs) =>
+      for pair in pairs {
+        collect_node_aliases(pair.0, out)
+        collect_node_aliases(pair.1, out)
+      }
+    @yaml.Kind::Sequence(items) =>
+      for item in items {
+        collect_node_aliases(item, out)
+      }
+    _ => ()
+  }
+}
+
+///|
+/// Sorting keys can move a key that contains an alias above the key that
+/// defines the anchor (`nested: [*a]` before `seq: [&a 1]`), which is invalid
+/// YAML and breaks other readers.  If the sorted order would put an alias
+/// before an anchor defined in a sibling pair of the same mapping, keep the
+/// original order for that mapping.
+fn sort_breaks_alias_order(
+  original : Array[(@yaml.Node, @yaml.Node)],
+  sorted : Array[(@yaml.Node, @yaml.Node)],
+) -> Bool {
+  let defined : Map[String, Unit] = Map([])
+  for pair in original {
+    collect_node_anchors(pair.0, defined)
+    collect_node_anchors(pair.1, defined)
+  }
+  if defined.to_array().length() == 0 {
+    return false
+  }
+  let seen : Map[String, Unit] = Map([])
+  for pair in sorted {
+    let pair_anchors : Map[String, Unit] = Map([])
+    collect_node_anchors(pair.0, pair_anchors)
+    collect_node_anchors(pair.1, pair_anchors)
+    let aliases : Array[String] = []
+    collect_node_aliases(pair.0, aliases)
+    collect_node_aliases(pair.1, aliases)
+    for name in aliases {
+      if defined.contains(name) &&
+        !seen.contains(name) &&
+        !pair_anchors.contains(name) {
+        return true
+      }
+    }
+    for entry in pair_anchors.to_array() {
+      seen[entry.0] = ()
     }
   }
   false
@@ -302,12 +574,22 @@ fn format_node_at(
       let out : Array[(@yaml.Node, @yaml.Node)] = []
       for pair in pairs {
         let (k, v) = pair
-        // Keys stay as written unless flow context requires a quote; sorting
-        // is what a key order is for.
-        let key = if use_flow { flow_quoted_plain(k) } else { k }
+        // Keys stay as written unless flow context requires a quote or an
+        // unsafe control character needs double-quote escapes; sorting is
+        // what a key order is for.
+        let key = if use_flow {
+          force_double_if_unsafe(flow_quoted_plain(k))
+        } else {
+          force_double_if_unsafe(k)
+        }
         out.push((key, format_node_at(v, style, use_flow, false)))
       }
       let ordered = if style.sort { sort_pairs(out) } else { out }
+      let ordered = if style.sort && sort_breaks_alias_order(out, ordered) {
+        out
+      } else {
+        ordered
+      }
       rebuild(node, @yaml.Kind::Mapping(ordered), node.style, use_flow)
     }
     @yaml.Kind::Sequence(items) => {
@@ -319,25 +601,24 @@ fn format_node_at(
       }
       rebuild(node, @yaml.Kind::Sequence(out), node.style, use_flow)
     }
-    @yaml.Kind::Str(_) => {
-      let quoted = match style.quotes {
-        @yaml.Quotes::Minimal =>
-          match node.style {
-            @yaml.ScalarStyle::Plain =>
-              if in_flow && flow_plain_unsafe(node.text) {
-                @yaml.ScalarStyle::Double
-              } else {
-                node.style
-              }
-            _ => node.style
-          }
-        @yaml.Quotes::Single =>
-          if single_quote_unsafe(node.text) {
-            @yaml.ScalarStyle::Double
-          } else {
-            @yaml.ScalarStyle::Single
-          }
-        @yaml.Quotes::Double => @yaml.ScalarStyle::Double
+    @yaml.Kind::Str(text) => {
+      let quoted = if scalar_needs_double(text) {
+        @yaml.ScalarStyle::Double
+      } else {
+        match style.quotes {
+          @yaml.Quotes::Minimal =>
+            match node.style {
+              @yaml.ScalarStyle::Plain =>
+                if in_flow && flow_plain_unsafe(text) {
+                  @yaml.ScalarStyle::Double
+                } else {
+                  node.style
+                }
+              _ => node.style
+            }
+          @yaml.Quotes::Single => @yaml.ScalarStyle::Single
+          @yaml.Quotes::Double => @yaml.ScalarStyle::Double
+        }
       }
       rebuild(node, node.kind, quoted, node.flow)
     }
@@ -443,6 +724,23 @@ fn ends_with_newline(text : String) -> Bool {
 }
 
 ///|
+/// Characters YAML 1.2 forbids in a stream: C0 controls other than tab, LF
+/// and CR, DEL, and C1 controls other than NEL.  The upstream emitter escapes
+/// C0 itself but can emit DEL/C1 raw; refusing such output is safer than
+/// writing a file that strict readers reject.
+fn has_forbidden_output_char(text : String) -> Bool {
+  for c in text {
+    let code = c.to_int()
+    if (code < 0x20 && code != 0x09 && code != 0x0A && code != 0x0D) ||
+      code == 0x7F ||
+      (code >= 0x80 && code <= 0x9F && code != 0x85) {
+      return true
+    }
+  }
+  false
+}
+
+///|
 /// Format a whole stream, keeping document boundaries.  Comments survive
 /// because the rewrite only ever touches structure and quoting.
 pub fn format_source(
@@ -462,36 +760,43 @@ pub fn format_source(
     always_mark_first=documents.length() > 1,
   )
   let trailing = trailing_comments(source)
-  if trailing.length() == 0 {
-    return body
-  }
-  // A comment after the last node may already have been written by the
-  // emitter.  Compare the lines at the end of `body`; substring matching would
-  // mistake the same text inside a quoted scalar or block scalar for the
-  // trailing comment and drop it.
-  let body_lines = split_lines(body)
-  if body_lines.length() >= trailing.length() {
-    let offset = body_lines.length() - trailing.length()
-    let mut same = true
-    for i in 0..<trailing.length() {
-      if body_lines[offset + i] != trailing[i] {
-        same = false
+  let mut result = body
+  if trailing.length() > 0 {
+    // A comment after the last node may already have been written by the
+    // emitter.  Compare the lines at the end of `body`; substring matching
+    // would mistake the same text inside a quoted scalar or block scalar for
+    // the trailing comment and drop it.
+    let body_lines = split_lines(body)
+    let mut same = false
+    if body_lines.length() >= trailing.length() {
+      let offset = body_lines.length() - trailing.length()
+      same = true
+      for i in 0..<trailing.length() {
+        if body_lines[offset + i] != trailing[i] {
+          same = false
+        }
       }
     }
-    if same {
-      return body
+    if !same {
+      let buf = StringBuilder()
+      buf.write_string(body)
+      if body.length() > 0 && !ends_with_newline(body) {
+        buf.write_string("\n")
+      }
+      for line in trailing {
+        buf.write_string(line)
+        buf.write_string("\n")
+      }
+      result = buf.to_string()
     }
   }
-  let buf = StringBuilder()
-  buf.write_string(body)
-  if body.length() > 0 && !ends_with_newline(body) {
-    buf.write_string("\n")
+  if has_forbidden_output_char(result) {
+    raise @yaml.Refused::BadTag(
+      { at: 0, line: 1, column: 1, },
+      "forbidden control character in formatted output",
+    )
   }
-  for line in trailing {
-    buf.write_string(line)
-    buf.write_string("\n")
-  }
-  buf.to_string()
+  result
 }
 
 ///|

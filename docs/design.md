@@ -345,6 +345,31 @@ the document once (10,000 commented keys went from ~13 s to ~1 s CLI); and
 `merge_nodes` / `diff_walk` build `Map[String, Int32]` key indexes instead of
 linear `find_pair` lookups per key.
 
+### Escaping, alias-safe sorting and duplicate comments
+
+The upstream emitter escapes C0 controls but writes DEL, C1 controls, CR and
+the YAML 1.1 line-break characters NEL/U+2028/U+2029 raw. `format_source` /
+`emit_stream` force any scalar (keys included) containing those characters to
+double-quoted style. NEL/LS/PS are replaced by document-unique private-use
+placeholders before emission so the emitter's line wrapper cannot split them,
+then every raw control or placeholder is turned into `\xNN`/`\uNNNN` after
+emission. The output is valid YAML and reads back to the same value in yamlkit
+and PyYAML.
+
+`fmt --sort` collects the anchor and alias names of each root mapping pair.
+If sorted pair order would put an alias before an anchor defined in a sibling
+pair of the same mapping, that mapping keeps its input order; nested mappings
+still sort when their own order is safe. JSON comparisons in `diff`,
+`fmt --debug-check` and merge de-duplication use `json_equal`, which treats
+NaN as equal to NaN so `.nan` is stable rather than a perpetual change.
+
+Comment ownership is reconstructed by the lexical scan rather than trusting
+the upstream parser's leading-comment block, because that parser copies
+comments from an empty document into both neighbouring documents. Empty-doc
+comments stay with the empty doc; duplicate mapping keys apply a path's
+comments once to the first occurrence that does not already carry them, so
+repeated formatting cannot duplicate comments.
+
 ### Formatting safety check
 
 `fmt --debug-check` compares the resolved JSON projection of each document
