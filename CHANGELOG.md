@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.1.21 — 2026-12-24
+
+Adversarial claim-vs-behaviour audit (30 groups, 592 checks):
+
+- **Comments after `---` follow their key and `fmt --sort` is idempotent.**
+  `moonyaml` stores a comment after a document marker in the document's
+  leading block, so attaching it to the first key either lost it when the key
+  moved (or replaced the root) or moved it above `---` on the next format.
+  `attach_comments` now separates pre-marker headers from post-marker comments:
+  headers stay before `---`, comments after it attach to the first key and
+  follow it through sorting; `set $` keeps such leading comments when it
+  replaces the root. A second format is byte-identical with or without `---`.
+- **Docs match stream edits and alias limits.** Multi-document edits re-emit
+  the whole stream from the parsed trees: other documents keep their content,
+  comments and markers, while whitespace may be normalised (not byte-for-byte;
+  wording in `docs/cli.md`, `docs/design.md` and the proposal notes corrected).
+  `docs/cli.md` now states that an unresolvable alias (missing anchor, cycle or
+  expansion limit) resolves to `null`, as `docs/design.md` already described.
+- 162 tests (up from 161): comments after a marker follow sorted keys and stay
+  idempotent; a header before `---` remains a header; CLI multi-document
+  fixture updated to the corrected marker/comment placement.
+
 ## 0.1.20 — 2026-12-22
 
 External validation and non-small stress hardening:

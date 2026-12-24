@@ -13,10 +13,10 @@ a ninth one.
 
 ## Status
 
-- 160 unit/CLI tests and one README doctest, all passing
+- 161 unit/CLI tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
-- published on mooncakes.io as `Pratricia/yamlkit@0.1.20`
+- published on mooncakes.io as `Pratricia/yamlkit@0.1.21`
 
 ## Why another YAML project
 
@@ -750,11 +750,12 @@ Out: a new YAML parser, a language server, full JSON Schema, a general YAML
 
 ### Verification
 
-- `moon check --deny-warn`, `moon fmt` clean; 160 tests plus a README doctest, 161 in total.
+- `moon check --deny-warn`, `moon fmt` clean; 161 tests plus a README doctest, 162 in total.
 - External validation and non-small stress evidence: `docs/validation.md`
   (406-case YAML Test Suite audit, 360-run randomized PyYAML corpus, 20k-key /
   30k-item / 10k-comment / 1k-document / indent-4 record fixtures via
-  `bench/` and `scripts/stress.sh`).
+  `bench/` and `scripts/stress.sh`, plus a 30-group / 592-check
+  claim-vs-behaviour adversarial audit).
 - `examples/` are exercised by the CI smoke test: lint, `--fix`, format
   idempotency, get/set/merge/diff/check/gen; the smoke script also checks
   symlink refusal, control characters, per-rule config, invalid config and
@@ -781,7 +782,7 @@ published APIs, with licences recorded below.
 |---|---|
 | 01 MoonBit-first | every line of implementation is MoonBit; no wrappers around another language's binary |
 | 02 public repo, steady commits | <https://github.com/Pratricia/yamlkit> |
-| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 161 tests, CI, stress fixtures |
+| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 162 tests, CI, stress fixtures |
 | 04 substantial addition | new published toolkit; the three existing YAML CLIs convert, demo or check one domain (table above) |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
 | 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md`, `docs/comparison.md`, `docs/testing.md`, `SECURITY.md` and `#proposal` above |

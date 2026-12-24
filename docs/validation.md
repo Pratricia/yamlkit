@@ -136,7 +136,58 @@ The YAML Test Suite and randomized PyYAML audits are audit-time scripts kept
 outside the repository (using PyYAML only to check outputs); the repository
 itself remains pure MoonBit plus shell wrappers and uses no Python runtime.
 
-## 5. Honest limits
+## 5. Claim-vs-behaviour adversarial audit (0.1.21)
+
+A temporary Python harness ran 30 groups / 592 assertions against the built
+CLI, each derived from a written contract in `README.md`, `docs/cli.md`,
+`docs/rules.md`, `docs/design.md` or the tests, on 2026-12-24. Groups covered:
+
+- CLI usage, exit codes, `--flag=value`, `--`, option bounds and every
+  command's `--help`;
+- path quoting/escapes/empty keys/wildcards, `get` modes and documents,
+  merge keys, alias limits and dangling aliases;
+- `set` typing, unsafe-key quoting, root replacement, wildcards, empty
+  collections, stream edits, alias-preserving edits and index bounds;
+- `fmt` read-only modes, unified-diff context, flow safety, quotes, sort
+  order/comments/config override, indents 1–1000 (sampled), `--debug-check`,
+  and YAML 1.2 edge scalars;
+- all 18 lint rules, severity filters, JSON/SARIF/GitHub output, `--fix`
+  safety, CRLF/block-scalar line numbers, directory walking, CLI excludes and
+  config ignore patterns;
+- nearest-config discovery in a monorepo, CLI overrides, 15 malformed-config
+  classes, and `--config`/`--no-config`;
+- `merge` deep/array/alias semantics and stream/anchor refusal, `diff`
+  text/JSON/streams/type changes, schema core/advanced keywords, regex
+  patterns including a hostile one, format validators, multi-document
+  findings, `gen`, `info`, `rules` and `version`.
+
+Two real defects and two documentation mismatches were found:
+
+1. **Comment after `---` did not follow its key under `fmt --sort`.** The
+   upstream tree parser stores a comment after `---` in the document leading
+   block. Sorting could leave the comment at the top while its key moved to
+   the end, and a second `fmt` moved the first sorted key's comment above
+   `---`, so formatting was not idempotent. `attach_comments` now separates
+   pre-marker headers from post-marker comments; comments after `---` attach
+   to the first key and follow it. `set $` keeps such leading comments by
+   taking them from the old first child in `keep_root_meta`.
+2. **Multi-document "untouched" wording was stronger than the code.** Edits
+   re-emit the stream from the parsed trees: other documents keep their
+   content, comments and markers, but whitespace normalises. `docs/cli.md`,
+   `docs/design.md` and the proposal notes now state this, and the external
+   "逐字节保留" claim was removed.
+3. **Unresolved aliases resolve to `null`.** This was already documented in
+   `docs/design.md` (cycle, missing anchor, depth or node budget) but not in
+   `docs/cli.md`; the CLI reference now states it.
+4. **Test expectations corrected** for alias-safe `set` (an anchor is kept when
+   its value is replaced, so the alias stays valid), `fmt --diff` context line
+   numbers (change on line 6 gives `@@ -3,7 +3,7 @@`), `check` schema/config
+   file exclusion, and `diff` clean output ("No structural changes.").
+
+After the fixes all 30 groups / 592 checks pass, together with the 162 MoonBit
+tests, `scripts/smoke.sh`, `scripts/stress.sh` and the 360-run PyYAML audit.
+
+## 6. Honest limits
 
 - `yamlkit` does not vendor a parser; parser-level conformance is bounded by
   `moonyaml` and `community/yaml`. The suite numbers above state exactly where
