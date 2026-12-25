@@ -297,7 +297,63 @@ After fixes, all 100 groups / 1,455 checks pass, together with the earlier
 `scripts/stress.sh`, the 360-run PyYAML corpus and two compiled generated-code
 projects.
 
-## 8. Honest limits
+## 8. Fourth adversarial audit: 1,000 groups (0.1.24)
+
+A fourth temporary Python harness ran **1,000 independent groups / 3,380
+assertions** on 2026-12-25 (deterministic randomized seeds included), after
+the first three audits:
+
+| Groups | Area |
+|---|---|
+| 1–100 | Formatter scalars, keys, block scalars, flow/block layout, BOM/CRLF, tags/directives, internal marker collisions |
+| 101–200 | Comment placement, sorting/flow/indent interactions, lexical `#` lookalikes, duplicate/empty-doc regression, shebang, marker-line comments |
+| 201–300 | Every lint rule at boundaries, config severities/options, fix behavior/idempotence, JSON/SARIF/GitHub/text output shapes |
+| 301–400 | Path syntax/escapes/wildcards/malformed suffix, get/alias/merge/cycle, set/unset values/padding/documents/in-place/symlink, root metadata |
+| 401–500 | Merge types/anchors/dangling refusal/comments/append de-dupe, diff roots/streams/arrays/special paths/NaN/tags/exit codes |
+| 501–700 | Full schema subset (booleans, types, enum/const, numbers, strings, arrays, objects, dependencies, conditionals, combinators), refs/pointers/cycles, regex subset + escapes, all format validators, check CLI |
+| 701–800 | gen types/names/reserved keywords/reserved type names/compiled projects, info counts/directories/symlinks, config discovery/precedence/validation/ignore globs/CLI overrides |
+| 801–900 | Global/command flags, option forms/bounds/choices, missing/directory/invalid UTF-8/BOM/CRLF/symlink/read-only I/O, resource limits, docs/help/rules/README links and examples |
+| 901–1000 | 50 randomized docs × profiles (PyYAML data, idempotence, lint/info/self-diff), 25 randomized get→set→diff→unset workflows, 25 randomized merge/append-merge reference comparisons |
+
+Real defects found and fixed in this round:
+
+1. **`to_yaml` raw controls** (`get --yaml`/`merge`/library) — routed through
+   safe stream emission.
+2. **Compact-break tag stripped user data** — marker now chosen absent from
+   the document.
+3. **Unsupported regex escapes accepted as literals** — `\1`, `\b`, `\xNN`,
+   `\uNNNN`, `\p{...}`, `\k<...>` now rejected.
+4. **Lint `empty-document` on explicit empty string root** — only plain empty
+   scalar counts as empty.
+5. **Lint `document-start` accepted `---foo`** — real marker required.
+6. **Lint quote/plain continuation false positives** — `tabs`,
+   `comment-spacing`, `hyphens` use quote/flow/node context; tabs in quoted
+   separation masked for the event parser; text rules still run after
+   `parse-error`.
+7. **`lint --fix` removed NBSP** — trims only ASCII space/tab.
+8. **Partial merge sequence dropped non-mapping items** — kept whole as an
+   ordinary key.
+9. **`gen` emitted some reserved keywords / built-in type names** — full
+   keyword list plus `_` suffix for reserved types; generated projects compile.
+10. **Mixed CLI `--ignore`/`--exclude` lost order** — argument order preserved.
+11. **Schema NaN/non-finite equality** — `const`/`enum`/`uniqueItems` use
+    `json_equal`; `integer` rejects `.inf`/`-.inf`/`.nan`.
+12. **`set` sequence gap copied the value into gaps** — gaps are `null`.
+13. **`set` malformed YAML / empty values** — fallback and empty strings are
+    double-quoted.
+14. **Comment preservation gaps** — block-scalar headers, empty `key:` values,
+    sequence dashes/empty items, property-only lines, `---` markers, shebang
+    `#!`, empty-document markers, marker-less multi-doc idempotence and
+    colons inside root flow braces.
+15. **Path trailing junk** — `"a"b`, `["a"b]`, `a[0]b` now exit 2.
+
+After the fixes all 1,000 groups / 3,380 checks pass. Together with the first
+three audits the cumulative claim-vs-behaviour evidence is **1,230 groups /
+6,775 checks** (592 + 1,348 + 1,455 + 3,380), alongside 196 MoonBit tests,
+`scripts/smoke.sh`, `scripts/stress.sh`, the 360-run PyYAML corpus and the
+generated-code projects compiled by the audit.
+
+## 9. Honest limits
 
 - `yamlkit` does not vendor a parser; parser-level conformance is bounded by
   `moonyaml` and `community/yaml`. The suite numbers above state exactly where

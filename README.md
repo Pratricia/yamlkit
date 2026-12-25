@@ -16,7 +16,7 @@ a ninth one.
 - 178 unit/CLI tests and one README doctest, all passing
 - `moon check --deny-warn`, `moon fmt`, `moon test` clean
 - GitHub Actions: Linux, macOS and Windows
-- published on mooncakes.io as `Pratricia/yamlkit@0.1.23`
+- published on mooncakes.io as `Pratricia/yamlkit@0.1.24`
 
 ## Why another YAML project
 
@@ -140,8 +140,10 @@ examples/messy.yaml:22:18: [warning] truthy: plain 'no' is a boolean in YAML 1.1
 
 `--format json`, `--format sarif` and `--format github` emit the same findings
 for editors, code scanning and Actions annotations. `--list-files` prints the
-files a path or directory expands to without linting them. `--min-severity
-error`, `-q` and `--strict` narrow the set.
+files a path or directory expands to without linting them. All severities
+(including `info`) are shown by default; `--min-severity warning` or
+`--min-severity error` and `-q` narrow the set, while `--strict` is accepted
+for compatibility and keeps info findings.
 
 ### Lint `--fix`
 
@@ -751,13 +753,13 @@ Out: a new YAML parser, a language server, full JSON Schema, a general YAML
 
 ### Verification
 
-- `moon check --deny-warn`, `moon fmt` clean; 178 tests plus a README doctest, 179 in total.
+- `moon check --deny-warn`, `moon fmt` clean; 195 tests plus a README doctest, 196 in total.
 - External validation and non-small stress evidence: `docs/validation.md`
   (406-case YAML Test Suite audit, 360-run randomized PyYAML corpus, 20k-key /
   30k-item / 10k-comment / 1k-document / indent-4 record fixtures via
-  `bench/` and `scripts/stress.sh`, plus three claim-vs-behaviour adversarial
-  audits: 30 groups / 592 checks, 100 groups / 1,348 checks and 100 groups /
-  1,455 checks).
+  `bench/` and `scripts/stress.sh`, plus four claim-vs-behaviour adversarial
+  audits: 30 groups / 592 checks, 100 groups / 1,348 checks, 100 groups /
+  1,455 checks and 1,000 groups / 3,380 checks).
 - `examples/` are exercised by the CI smoke test: lint, `--fix`, format
   idempotency, get/set/merge/diff/check/gen; the smoke script also checks
   symlink refusal, control characters, per-rule config, invalid config and
@@ -784,7 +786,7 @@ published APIs, with licences recorded below.
 |---|---|
 | 01 MoonBit-first | every line of implementation is MoonBit; no wrappers around another language's binary |
 | 02 public repo, steady commits | <https://github.com/Pratricia/yamlkit> |
-| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 179 tests, CI, stress fixtures |
+| 03 runnable | `moon run cmd/yamlkit --target wasm -- --help`, `examples/`, 196 tests, CI, stress fixtures |
 | 04 substantial addition | new published toolkit; the three existing YAML CLIs convert, demo or check one domain (table above) |
 | 05 licence and provenance | Apache-2.0; dependencies `moonyaml` (Apache-2.0) and `moonbit-community/yaml` (MIT) used as libraries, not copied |
 | 06 explainable by AI | README, `docs/rules.md`, `docs/cli.md`, `docs/design.md`, `docs/comparison.md`, `docs/testing.md`, `SECURITY.md` and `#proposal` above |

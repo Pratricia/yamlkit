@@ -1,5 +1,65 @@
 # Changelog
 
+## 0.1.24 — 2026-12-25
+
+Fourth adversarial audit (1,000 groups, 3,380 checks) covering formatter
+core/key/block/flow/stream edges, comment ownership, all lint rules,
+path/get/set/unset, merge/diff, the whole schema subset, regex and format
+validators, gen/info/config/CLI/I/O/security/limits, docs contracts and 100
+randomized property workflows:
+
+- **`to_yaml` now escapes control characters too.** `get --yaml`, `merge` and
+  the library helper used raw `@yaml.emit`, so DEL/C1/NEL/U+2028/U+2029 could
+  produce invalid or altered output. They now go through safe stream emission.
+- **Internal compact-break tag cannot collide with user data.** `fmt` at a
+  non-2 indent (or with compact comments) stripped the fixed marker string
+  from values containing it; the marker is now chosen absent from the
+  document.
+- **Unsupported regex escapes are rejected instead of treated as literals.**
+  `\1`, `\b`, `\xNN`, `\uNNNN`, `\p{...}`, `\k<...>` and similar now report an
+  invalid pattern (the documented subset has no backreferences/boundaries).
+- **Lint false positives/negatives fixed.**
+  - explicit empty scalars (`""`, `''`, empty block scalar) at the root are
+    content, not an `empty-document`;
+  - `---foo` is not accepted as a `document-start` marker;
+  - `tabs`, `comment-spacing` and `hyphens` ignore lines inside multi-line
+    quoted scalars, `hyphens` ignores plain-scalar continuation lines, and
+    the event parser no longer rejects tabs in quoted-scalar separation;
+  - `lint --fix` trims only ASCII spaces/tabs, preserving NBSP and other
+    whitespace data; text rules still run after a `parse-error` (including
+    `hyphens` on files the parser rejected).
+- **Merge only applies `<<` to a non-empty all-mapping sequence.** A mixed
+  sequence like `<<: [*b, 2]` is kept whole as an ordinary key instead of
+  silently dropping the non-mapping item.
+- **`gen` escapes all reserved MoonBit words and built-in type names.**
+  `loop`, `break`, `continue`, `import`, `package`, etc. gain a trailing `_`;
+  a root named `Array`, `String`, `Int`, `Bool`, `Option`, `Json`, `Map`, ...
+  becomes `Array_` etc, so generated code compiles with `@json` without
+  shadowing built-ins.
+- **Schema equality handles NaN and non-finite integers.** `const`, `enum`
+  and `uniqueItems` use total JSON equality (`.nan` matches `.nan`);
+  `type: integer` rejects `.inf`/`-.inf`/`.nan`.
+- **`set` edge fixes.** Setting a sequence index past its length pads gaps
+  with `null` rather than copying the value into every gap; malformed YAML
+  values and the empty value are stored as quoted strings instead of invalid
+  YAML or null.
+- **Comment preservation rewritten/extended.** Inline comments on block
+  scalar headers, after an empty `key:` colon, on sequence dashes/empty items,
+  after property-only lines (`&a # note`) and on `---` marker lines survive;
+  `#!` shebang comments stay `#!` (not `# !`) in `fmt`, `set`, `unset` and
+  `merge`; empty-document comments are emitted inside their own document;
+  marker-less first documents with comments format idempotently; colons
+  inside flow braces no longer make the comment scanner attach a root comment
+  to a bogus key.
+- **Path parser rejects trailing junk.** `"a"b`, `["a"b]` and `a[0]b` now exit
+  2 instead of being silently parsed.
+- **CLI `--exclude` / `--ignore` keep mixed command-line order** (last match
+  wins), and the docs clarify that `--strict` is accepted for compatibility
+  while all severities are shown by default.
+- 196 tests (up from 179): the new regression set covers all fixes above.
+  Docs include the fourth audit (1,000 groups / 3,380 checks) and the
+  cumulative 1,230-group / 6,775-check adversarial evidence.
+
 ## 0.1.23 — 2026-12-24
 
 Third adversarial audit (100 groups, 1,455 checks) over deeper parser,
