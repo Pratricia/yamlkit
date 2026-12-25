@@ -50,6 +50,37 @@ fn part_has_marker(part : String) -> Bool {
 }
 
 ///|
+/// Insert a synthetic `---` marker before a document part that has none.
+/// Leading comment lines (and blank lines) stay before the marker, matching
+/// how the writer emits an explicit document's header comments; putting the
+/// marker above them made a second format move the comments and broke
+/// idempotence for marker-less first documents.
+fn add_marker_after_leading_comments(part : String) -> String {
+  let lines = split_lines(part)
+  let ended = part.has_suffix("\n")
+  let buf = StringBuilder()
+  let mut k = 0
+  while k < lines.length() {
+    let trimmed = lines[k].trim()
+    if trimmed.length() == 0 || trimmed.has_prefix("#") {
+      buf.write_string(lines[k])
+      buf.write_char('\n')
+      k = k + 1
+    } else {
+      break
+    }
+  }
+  buf.write_string("---\n")
+  for j in k..<lines.length() {
+    buf.write_string(lines[j])
+    if j + 1 < lines.length() || ended {
+      buf.write_char('\n')
+    }
+  }
+  buf.to_string()
+}
+
+///|
 /// Write a stream back.  Documents after the first always get a `---` marker;
 /// with `always_mark_first` the first one does too (formatting wants a uniform
 /// stream), otherwise the first keeps whatever the source had, because `emit`
@@ -76,12 +107,10 @@ pub fn emit_stream(
     if level == 2 && !has_compact_break_comments(prepared) {
       escape_output_controls(@yaml.emit(prepared, indent=level), ph)
     } else {
-      let marked = mark_compact_sequence_items(prepared, level != 2)
+      let tag = choose_compact_break_tag(prepared)
+      let marked = mark_compact_sequence_items(prepared, level != 2, tag)
       escape_output_controls(
-        @yaml.emit(marked, indent=level).replace_all(
-          old=" " + compact_break_tag,
-          new="",
-        ),
+        @yaml.emit(marked, indent=level).replace_all(old=" " + tag, new=""),
         ph,
       )
     }
@@ -91,11 +120,34 @@ pub fn emit_stream(
   }
   let buf = StringBuilder()
   for i in 0..<documents.length() {
-    let part = emit_one(documents[i])
-    if (i > 0 || mark_first) && !part_has_marker(part) {
-      buf.write_string("---\n")
+    let document = documents[i]
+    // An empty document's leading comments are emitted by the writer before
+    // its `---` marker, which makes them read as comments of the preceding
+    // document when another document follows.  In a marked stream put the
+    // marker first so the comments stay inside their own empty document.
+    let empty_with_notes = match document.kind {
+      @yaml.Kind::Null =>
+        document.text.length() == 0 && document.before.length() > 0
+      _ => false
     }
-    buf.write_string(part)
+    if empty_with_notes && (i > 0 || mark_first) {
+      buf.write_string("---\n")
+      for note in document.before {
+        buf.write_char('#')
+        if note.length() > 0 {
+          buf.write_char(' ')
+          buf.write_string(note)
+        }
+        buf.write_char('\n')
+      }
+      continue
+    }
+    let part = emit_one(document)
+    if (i > 0 || mark_first) && !part_has_marker(part) {
+      buf.write_string(add_marker_after_leading_comments(part))
+    } else {
+      buf.write_string(part)
+    }
   }
   buf.to_string()
 }

@@ -146,7 +146,17 @@ fn regex_parse_escape_ranges(parser : RegexParser) -> Array[(Char, Char)] {
         _ =>
           match regex_escape_char(c) {
             Some(literal) => [(literal, literal)]
-            None => [(c, c)]
+            None =>
+              // Escaped punctuation is a literal.  Escaped ASCII letters
+              // and digits are regex features outside this subset (`\b`,
+              // `\1`, `\xNN`, `\p{...}`, ...), not literal letters: silently
+              // treating them as literals would match the wrong text.
+              if c.is_ascii_alphabetic() || (c >= '0' && c <= '9') {
+                parser.failed = true
+                []
+              } else {
+                [(c, c)]
+              }
           }
       }
     }
@@ -260,6 +270,9 @@ fn push_class_ranges(
       Some('\\') => {
         parser.pos = parser.pos + 1
         let second = regex_parse_escape_ranges(parser)
+        if parser.failed {
+          return
+        }
         if second.length() == 1 && second[0].0 == second[0].1 {
           if start > second[0].0 {
             parser.failed = true

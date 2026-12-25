@@ -36,9 +36,10 @@ exit `2` and a message, so a link cannot redirect a rewrite to another file.
 ## lint
 
 ```text
-yamlkit lint [--config FILE] [--no-config] [--exclude GLOB]...
+yamlkit lint [--config FILE] [--no-config] [--exclude GLOB|--ignore GLOB]...
              [--format text|json|sarif|github]
-             [--min-severity LEVEL] [--fix] [--list-files] [-q] FILE...
+             [--min-severity LEVEL] [--max-severity LEVEL] [--fix]
+             [--list-files] [-q|--quiet] [--strict] FILE...
 ```
 
 | Flag | Meaning |
@@ -53,7 +54,7 @@ yamlkit lint [--config FILE] [--no-config] [--exclude GLOB]...
 | `--min-severity LEVEL` | hide findings below `info`, `warning` or `error` |
 | `--max-severity LEVEL` | alias kept for the first release |
 | `-q`, `--quiet` | only errors |
-| `--strict` | show info findings too |
+| `--strict` | keep info findings (all severities are shown by default; accepted for compatibility) |
 | `--fix` | repair the safe findings in place, then report the rest |
 | `--list-files` | print the files the paths expand to and exit `0` |
 
@@ -139,8 +140,10 @@ yamlkit get <path> <file> [--json|--yaml|--raw] [--format F]
 Exit `1` when the path matches nothing. A path without a wildcard must match
 exactly one value. Path segments containing `.`, `[`, `]`, spaces, quotes or
 backslashes are written in quotes; double-quoted keys accept `\n`, `\t`, `\r`,
-`\"` and `\\`. `$[""]` and `""` address an empty-string key. `--format` only
-accepts `yaml`, `json` and `raw`.
+`\"` and `\\`. `$[""]` and `""` address an empty-string key. Malformed path
+syntax such as an unclosed bracket/quote or trailing characters after a
+quoted segment (`"a"b`, `["a"b]`, `a[0]b`) is a usage error (exit `2`).
+`--format` only accepts `yaml`, `json` and `raw`.
 
 `get` resolves aliases and YAML merge keys before selecting the path, so a key
 inherited through `<<: *defaults` or `<<: [*a, *b]` is readable. A quoted
@@ -158,8 +161,11 @@ yamlkit set <path> <value> <file> [-i|--in-place] [--document N]
 
 Writes the new document to stdout, or back to the file with `-i`. Missing
 intermediate mappings are created, so `set a.b.c 1` works on a document with
-only `a`. The value is read as YAML: `42` becomes a number, `true` a boolean,
-`text` a string.
+only `a`; setting a sequence index beyond its length pads the gaps with
+`null`. The value is read as YAML: `42` becomes a number, `true` a boolean,
+`text` a string. A value that is not valid YAML (for example `[unclosed`) or
+is the empty string is stored as a quoted string, never as malformed YAML or
+null.
 
 On a stream, only document N's value changes. Every other document keeps its
 content, comments and `---`/`...` markers, though the stream is re-emitted from
@@ -203,9 +209,11 @@ yamlkit merge [--append-arrays] [-i|--in-place] <base> <overlay...>
 Mappings merge recursively and later files win. Sequences are replaced unless
 `--append-arrays` is given; then overlay items not already present in the
 result (compared by JSON value) are appended, while duplicates already in the
-base stay as written. With `-i`, the result goes back into `<base>`. A merge
-whose result would leave an alias without its anchor is refused with exit
-`2`.
+base stay as written. A `<<` merge value is applied only when it is a mapping
+or a non-empty sequence made only of mappings; a mixed sequence such as
+`<<: [*b, 2]` is kept whole as an ordinary key. With `-i`, the result goes back
+into `<base>`. A merge whose result would leave an alias without its anchor
+is refused with exit `2`.
 
 Merge is defined for single-document files. A file that holds a stream is
 refused with exit `2` instead of silently merging only its first document.
@@ -259,8 +267,11 @@ items. Remote references are not fetched. Findings are printed as
 `pattern` and `patternProperties` use a common regex subset: literals, `.`,
 `^`/`$`, `[a-z]` / `[^...]`, `\d`/`\w`/`\s` and negated forms, escapes,
 `(...)` / `(?:...)`, `|`, and `*` `+` `?` `{n}` `{n,}` `{n,m}` (optional lazy
-`?` accepted). Lookarounds, backreferences, flags, and quantifiers above 1000
-are rejected; an invalid pattern is reported as a finding. Matching is a
+`?` accepted). Lookarounds, backreferences, word-boundary/hex/Unicode/property
+escapes (`\1`, `\b`, `\xNN`, `\uNNNN`, `\p{...}`), flags, and quantifiers above
+1000 are rejected; an invalid pattern is reported as a finding. `const`,
+`enum` and `uniqueItems` use total equality (so `.nan` matches `.nan`), and
+`integer` rejects non-finite `.inf`/`-.inf`/`.nan`. Matching is a
 Thompson NFA simulation in O(text length × program size), bounding quantifier
 repetition at 1000 and compiled programs at 50,000 states, so hostile patterns
 cannot trigger exponential backtracking. `format` checks `email`, `uri`,
@@ -283,8 +294,11 @@ yamlkit gen [--name Root] [--document N] <sample.yaml>
 
 Emits MoonBit structs for every mapping shape in the sample, with
 `#derive(@json.ToJson, @json.FromJson, Debug, Eq)`. Keys become identifiers
-(`my-key` → `my_key`, `type` → `type_`), arrays of mappings become
-`Array[Struct]`, and scalars are typed from their content.
+(`my-key` → `my_key`, `type` → `type_`, `loop` → `loop_`), arrays of mappings
+become `Array[Struct]`, and scalars are typed from their content. When
+`--name` (or a generated name) collides with a MoonBit keyword, reserved word
+or built-in type name (`Array`, `String`, `Int`, `Bool`, `Option`, `Json`,
+`Map`, …), a trailing `_` is appended so the output remains compilable.
 
 ## info
 

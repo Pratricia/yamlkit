@@ -849,3 +849,48 @@ test "cli: rules and version reject stray arguments" {
   assert_eq(run(["rules", "extra"]), 2)
   assert_eq(run(["rules", "--help"]), 0)
 }
+
+///|
+test "cli: mixed --ignore/--exclude keep command-line order" {
+  let dir = "\{scratch_dir()}/ignore-order"
+  ensure_cli_dir(dir)
+  let target = "\{dir}/keep.yaml"
+  write_text(target, "---\na: yes\n")
+  assert_eq(
+    run([
+      "lint", "--no-config", "--exclude", "*.yaml", "--ignore", "!keep.yaml", target,
+    ]),
+    1,
+  )
+  assert_eq(
+    run([
+      "lint", "--no-config", "--ignore", "!keep.yaml", "--exclude", "*.yaml", target,
+    ]),
+    0,
+  )
+}
+
+///|
+test "cli: get rejects malformed path suffixes" {
+  let dir = "\{scratch_dir()}/bad-path"
+  ensure_cli_dir(dir)
+  let target = "\{dir}/t.yaml"
+  write_text(target, "---\na:\n  b: 1\n")
+  assert_eq(run(["get", "\"a\"b", target]), 2)
+  assert_eq(run(["get", "[\"a\"b]", target]), 2)
+  assert_eq(run(["get", "a[0]b", target]), 2)
+}
+
+///|
+test "cli: set quotes malformed and empty values" {
+  let dir = "\{scratch_dir()}/set-quote"
+  ensure_cli_dir(dir)
+  let target = "\{dir}/t.yaml"
+  write_text(target, "---\na: 1\n")
+  assert_eq(run(["set", "b", "[unclosed", target, "-i"]), 0)
+  assert_eq(run(["set", "c", "", target, "-i"]), 0)
+  assert_eq(run(["lint", "--no-config", target]), 0)
+  let text = read_text(target)
+  assert_true(text.contains("\"[unclosed\""))
+  assert_true(text.contains("c: \"\""))
+}

@@ -4,7 +4,7 @@
 ///|
 /// The version printed by `yamlkit version`.  Kept in step with `moon.mod` by
 /// a test.
-pub let version : String = "0.1.23"
+pub let version : String = "0.1.24"
 
 ///|
 /// The name the tool answers to.
@@ -172,6 +172,10 @@ priv struct Opts {
   multi : Map[String, Array[String]]
   positional : Array[String]
   problem : String?
+  /// `--exclude` and `--ignore` values in the order they appeared on the
+  /// command line, so a later negation can override an earlier ignore (and
+  /// vice versa) even when the two spellings are mixed.
+  ignore_order : Array[String]
 }
 
 ///|
@@ -211,6 +215,7 @@ fn parse_opts(
   let multi : Map[String, Array[String]] = Map([])
   let positional : Array[String] = []
   let mut problem : String? = None
+  let ignore_order : Array[String] = []
   let mut literal = false
   let mut i = 0
   while i < args.length() {
@@ -224,11 +229,19 @@ fn parse_opts(
       let (name, inline_value) = split_flag(a)
       if valued.contains(name) {
         match inline_value {
-          Some(value) => record_option(flags, multi, name, value)
+          Some(value) => {
+            record_option(flags, multi, name, value)
+            if name == "--exclude" || name == "--ignore" {
+              ignore_order.push(value)
+            }
+          }
           None =>
             if i + 1 < args.length() {
               i = i + 1
               record_option(flags, multi, name, args[i])
+              if name == "--exclude" || name == "--ignore" {
+                ignore_order.push(args[i])
+              }
             } else {
               problem = Some("flag \{name} needs a value")
             }
@@ -246,7 +259,7 @@ fn parse_opts(
     }
     i = i + 1
   }
-  { flags, multi, positional, problem, }
+  { flags, multi, positional, problem, ignore_order, }
 }
 
 ///|
@@ -257,14 +270,6 @@ fn Opts::has(self : Opts, name : String) -> Bool {
 ///|
 fn Opts::get(self : Opts, name : String) -> String {
   self.flags.get_or_default(name, "")
-}
-
-///|
-fn Opts::values(self : Opts, name : String) -> Array[String] {
-  match self.multi.get(name) {
-    Some(list) => list
-    None => []
-  }
 }
 
 ///|
@@ -877,15 +882,30 @@ fn resolve_config_text(
 }
 
 ///|
-/// Patterns supplied on the command line, in order: all `--exclude` values,
-/// then all `--ignore` values (an alias for the same thing).
+/// Patterns supplied on the command line, in their original order across
+/// both `--exclude` and its alias `--ignore`, so last-match-wins negation
+/// works when the two spellings are mixed.
+fn Opts::values(self : Opts, name : String) -> Array[String] {
+  match self.multi.get(name) {
+    Some(list) => list
+    None => []
+  }
+}
+
+///|
 fn cli_ignore_patterns(opts : Opts) -> Array[String] {
   let out : Array[String] = []
-  for pattern in opts.values("--exclude") {
-    out.push(pattern)
-  }
-  for pattern in opts.values("--ignore") {
-    out.push(pattern)
+  if opts.ignore_order.length() > 0 {
+    for pattern in opts.ignore_order {
+      out.push(pattern)
+    }
+  } else {
+    for pattern in opts.values("--exclude") {
+      out.push(pattern)
+    }
+    for pattern in opts.values("--ignore") {
+      out.push(pattern)
+    }
   }
   out
 }
@@ -1553,7 +1573,10 @@ fn cmd_set(args : Array[String]) -> Int32 {
     None => ()
   }
   // Every other document is written back untouched.
-  let text = emit_stream(replace_document(documents, index, updated))
+  let text = restore_shebang_lines(
+    source,
+    emit_stream(replace_document(documents, index, updated)),
+  )
   if opts.has("-i") || opts.has("--in-place") {
     if write_source(file, text) {
       0
@@ -1606,7 +1629,10 @@ fn cmd_unset(args : Array[String]) -> Int32 {
     Some(message) => return fails("unset", message)
     None => ()
   }
-  let text = emit_stream(replace_document(documents, index, updated))
+  let text = restore_shebang_lines(
+    source,
+    emit_stream(replace_document(documents, index, updated)),
+  )
   if opts.has("-i") || opts.has("--in-place") {
     if write_source(file, text) {
       0
@@ -1675,7 +1701,7 @@ fn cmd_merge(args : Array[String]) -> Int32 {
     Some(message) => return fails("merge", message)
     None => ()
   }
-  let text = to_yaml(merged)
+  let text = restore_shebang_lines(base_source, to_yaml(merged))
   if opts.has("-i") || opts.has("--in-place") {
     if write_source(base_path, text) {
       0

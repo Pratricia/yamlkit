@@ -132,6 +132,36 @@ fn unquote(text : StringView) -> String {
 }
 
 ///|
+/// Whether `text` is exactly one quoted key with no trailing characters.
+fn quoted_literal_valid(text : StringView) -> Bool {
+  let chars = path_chars(text)
+  if chars.length() < 2 || (chars[0] != '"' && chars[0] != '\'') {
+    return false
+  }
+  let quote = chars[0]
+  let mut i = 1
+  while i < chars.length() {
+    let c = chars[i]
+    if quote == '"' && c == '\\' && i + 1 < chars.length() {
+      i = i + 2
+      continue
+    }
+    if quote == '\'' &&
+      c == '\'' &&
+      i + 1 < chars.length() &&
+      chars[i + 1] == '\'' {
+      i = i + 2
+      continue
+    }
+    if c == quote {
+      return i + 1 == chars.length()
+    }
+    i = i + 1
+  }
+  false
+}
+
+///|
 /// Read a path such as `a.b[0].c`, `$["a.b"].c` or `items[*].name`.
 ///
 /// A leading `$` is optional and stands for the root.  A plain segment runs to
@@ -189,11 +219,17 @@ pub fn parse_path(text : StringView) -> Array[Segment] raise PathError {
       } else if inner.length() == 0 {
         raise PathError("empty `[]` in path")
       } else if inner.has_prefix("\"") || inner.has_prefix("'") {
+        if !quoted_literal_valid(inner) {
+          raise PathError("malformed quoted key in path")
+        }
         segments.push(Key(unquote(inner)))
       } else {
         segments.push(Index(parse_uint(inner)))
       }
       i = close + 1
+      if i < n && chars[i] != '.' && chars[i] != '[' {
+        raise PathError("expected `.` or `[` after `]`")
+      }
       continue
     }
     let buf = StringBuilder()
@@ -222,6 +258,9 @@ pub fn parse_path(text : StringView) -> Array[Segment] raise PathError {
       }
       if !closed {
         raise PathError("unclosed quote in path")
+      }
+      if i < n && chars[i] != '.' && chars[i] != '[' {
+        raise PathError("expected `.` or `[` after quoted key")
       }
       was_quoted = true
       buf.write_string(unquote(path_slice(chars, start, i)))

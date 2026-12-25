@@ -141,6 +141,7 @@ priv struct Linter {
   file : String
   config : LintConfig
   diagnostics : Array[Diagnostic]
+  node_lines : Map[Int32, Unit]
   stack : Array[Frame]
   block_starts : Array[Int32]
   mut doc_count : Int32
@@ -150,6 +151,7 @@ priv struct Linter {
   mut scalars : Int32
   mut anchors : Int32
   mut aliases : Int32
+  mut parse_failed : Bool
 }
 
 ///|
@@ -158,6 +160,7 @@ fn Linter::new(file : String, config : LintConfig) -> Linter {
     file,
     config,
     diagnostics: [],
+    node_lines: Map([]),
     stack: [],
     block_starts: [],
     doc_count: 0,
@@ -167,6 +170,7 @@ fn Linter::new(file : String, config : LintConfig) -> Linter {
     scalars: 0,
     anchors: 0,
     aliases: 0,
+    parse_failed: false,
   }
 }
 
@@ -312,6 +316,7 @@ impl @yamlc.MarkedEventReceiver for Linter with fn on_event(self, event, marker)
     }
     @yamlc.Event::Alias(id~) => {
       ignore(id)
+      self.node_lines[line] = ()
       self.aliases = self.aliases + 1
       self.document_has_content = true
       if depth > 0 && self.stack[depth - 1].is_map {
@@ -319,8 +324,12 @@ impl @yamlc.MarkedEventReceiver for Linter with fn on_event(self, event, marker)
       }
     }
     @yamlc.Event::Scalar(value~, style~, id~, ..) => {
+      self.node_lines[line] = ()
       self.scalars = self.scalars + 1
-      if !(depth == 0 && value.length() == 0) {
+      // A bare document marker produces an empty *plain* scalar, while an
+      // explicit `""` / `''` / empty block scalar has a quoted or block
+      // style and is real content.
+      if !(depth == 0 && value.length() == 0 && style_is_plain(style)) {
         self.document_has_content = true
       }
       if id >= 0 {
@@ -403,6 +412,7 @@ impl @yamlc.MarkedEventReceiver for Linter with fn on_event(self, event, marker)
       }
     }
     @yamlc.Event::SequenceStart(..) => {
+      self.node_lines[line] = ()
       self.document_has_content = true
       if depth > 0 && self.stack[depth - 1].is_map {
         self.stack[depth - 1].expecting_key = !self.stack[depth - 1].expecting_key
@@ -414,6 +424,7 @@ impl @yamlc.MarkedEventReceiver for Linter with fn on_event(self, event, marker)
     }
     @yamlc.Event::SequenceEnd => if depth > 0 { ignore(self.stack.pop()) }
     @yamlc.Event::MappingStart(..) => {
+      self.node_lines[line] = ()
       self.document_has_content = true
       if depth > 0 && self.stack[depth - 1].is_map {
         self.stack[depth - 1].expecting_key = !self.stack[depth - 1].expecting_key
@@ -621,6 +632,78 @@ fn block_scalar_lines_from_starts(
 }
 
 ///|
+/// Lines that begin inside a multi-line quoted scalar or inside an unclosed
+/// flow collection, plus the quote/flow state carried from earlier lines.
+/// `lint_text` uses this so a `#` or `- ` line that is actually scalar data
+/// is not reported as a standalone comment or block sequence entry.
+priv struct LineContexts {
+  quoted_cont : Map[Int32, Unit]
+  flow_cont : Map[Int32, Unit]
+}
+
+///|
+fn scan_line_contexts(
+  source : String,
+  block_lines : Map[Int32, Unit],
+) -> LineContexts {
+  let lines = split_lines(source)
+  let quoted_cont : Map[Int32, Unit] = Map([])
+  let flow_cont : Map[Int32, Unit] = Map([])
+  let mut quote = '\u{0}'
+  let mut flow_depth = 0
+  for line_index in 0..<lines.length() {
+    let line_no = line_index + 1
+    if quote != '\u{0}' {
+      quoted_cont[line_no] = ()
+    }
+    if flow_depth > 0 {
+      flow_cont[line_no] = ()
+    }
+    if block_lines.contains(line_no) {
+      continue
+    }
+    let chars = chars_of(lines[line_index])
+    let mut i = 0
+    while i < chars.length() {
+      let c = chars[i]
+      if quote != '\u{0}' {
+        if quote == '"' && c == '\\' && i + 1 < chars.length() {
+          i = i + 2
+          continue
+        }
+        if quote == '\'' &&
+          c == '\'' &&
+          i + 1 < chars.length() &&
+          chars[i + 1] == '\'' {
+          i = i + 2
+          continue
+        }
+        if c == quote {
+          quote = '\u{0}'
+        }
+        i = i + 1
+        continue
+      }
+      if c == '#' && (i == 0 || chars[i - 1] == ' ' || chars[i - 1] == '\t') {
+        break
+      }
+      if (c == '"' || c == '\'') && (i == 0 || is_token_boundary(chars[i - 1])) {
+        quote = c
+        i = i + 1
+        continue
+      }
+      if c == '[' || c == '{' {
+        flow_depth = flow_depth + 1
+      } else if (c == ']' || c == '}') && flow_depth > 0 {
+        flow_depth = flow_depth - 1
+      }
+      i = i + 1
+    }
+  }
+  { quoted_cont, flow_cont, }
+}
+
+///|
 /// Rules that look at the bytes rather than the tree: whitespace, line width,
 /// comments and the document marker.
 fn lint_text(
@@ -628,6 +711,9 @@ fn lint_text(
   source : String,
   config : LintConfig,
   block_lines : Map[Int32, Unit],
+  contexts : LineContexts,
+  node_lines : Map[Int32, Unit],
+  parse_failed : Bool,
 ) -> Array[Diagnostic] {
   let diagnostics : Array[Diagnostic] = []
   let lines = split_lines(source)
@@ -670,7 +756,10 @@ fn lint_text(
         // document marker; a document that opens with one is not missing
         // `---`, and inserting a marker before a directive would make the
         // stream invalid.
-        if !trimmed.has_prefix("---") &&
+        let has_marker = trimmed == "---" ||
+          trimmed.has_prefix("--- ") ||
+          trimmed.has_prefix("---\t")
+        if !has_marker &&
           !trimmed.has_prefix("%") &&
           config.severity("document-start") != Off {
           diagnostics.push(
@@ -689,7 +778,7 @@ fn lint_text(
     if in_block {
       continue
     }
-    if config.severity("tabs") != Off {
+    if config.severity("tabs") != Off && !contexts.quoted_cont.contains(line_no) {
       let mut idx = 0
       while idx < chars.length() && (chars[idx] == ' ' || chars[idx] == '\t') {
         if chars[idx] == '\t' {
@@ -738,7 +827,9 @@ fn lint_text(
       )
     }
     let trimmed = line.trim()
-    if trimmed.has_prefix("#") && trimmed.length() > 1 {
+    if trimmed.has_prefix("#") &&
+      trimmed.length() > 1 &&
+      !contexts.quoted_cont.contains(line_no) {
       let tchars = chars_of(trimmed)
       let second = tchars[1]
       if second != ' ' &&
@@ -762,12 +853,21 @@ fn lint_text(
         )
       }
     }
-    if config.severity("hyphens") != Off {
+    if config.severity("hyphens") != Off &&
+      !contexts.quoted_cont.contains(line_no) &&
+      !contexts.flow_cont.contains(line_no) {
       let mut dash = 0
       while dash < chars.length() && chars[dash] == ' ' {
         dash = dash + 1
       }
-      if dash < chars.length() &&
+      // A `-  ...` line inside a multi-line plain scalar is data, not a
+      // sequence entry: a real block entry has a node starting on this line
+      // (or is a block-scalar header whose scalar content starts later).
+      let node_starts_here = parse_failed ||
+        node_lines.contains(line_no) ||
+        block_header_line(line) is Some(_)
+      if node_starts_here &&
+        dash < chars.length() &&
         chars[dash] == '-' &&
         dash + 1 < chars.length() &&
         chars[dash + 1] == ' ' {
@@ -910,22 +1010,31 @@ pub fn lint_source(
 ) -> (Array[Diagnostic], LintSummary) {
   let normalised = to_lf(strip_bom(source))
   let linter = Linter::new(file, config)
-  let parser_source = parser_safe_source(
-    normalised,
-    block_scalar_lines(normalised),
-  )
+  let lexical_blocks = block_scalar_lines(normalised)
+  let parser_source = parser_safe_source(normalised, lexical_blocks)
   let parser = @yamlc.Parser::Parser(parser_source)
   parser.load(linter, true) catch {
-    @yamlc.YamlError(mark~, info~) =>
+    @yamlc.YamlError(mark~, info~) => {
+      linter.parse_failed = true
       linter.add(
         "parse-error",
         mark.line.to_int(),
         mark.col.to_int() + 1,
         "cannot parse YAML: \{info}",
       )
+    }
   }
   let blocks = block_scalar_lines_from_starts(normalised, linter.block_starts)
-  let text = lint_text(file, normalised, config, blocks)
+  let contexts = scan_line_contexts(normalised, blocks)
+  let text = lint_text(
+    file,
+    normalised,
+    config,
+    blocks,
+    contexts,
+    linter.node_lines,
+    linter.parse_failed,
+  )
   for d in text {
     linter.diagnostics.push(d)
   }
@@ -968,7 +1077,19 @@ fn can_auto_fix(rule : String) -> Bool {
 
 ///|
 fn trim_end(text : String) -> String {
-  text.trim_end().to_owned()
+  // Only strip the two characters the `trailing-spaces` rule reports.  A
+  // general Unicode `trim_end` would also remove NBSP and other whitespace
+  // that is data in a scalar value.
+  let chars = chars_of(text)
+  let mut end = chars.length()
+  while end > 0 && (chars[end - 1] == ' ' || chars[end - 1] == '\t') {
+    end = end - 1
+  }
+  let buf = StringBuilder()
+  for i in 0..<end {
+    buf.write_char(chars[i])
+  }
+  buf.to_string()
 }
 
 ///|

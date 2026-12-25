@@ -1009,7 +1009,7 @@ test "conformance: empty document comments are owned once" {
   let source = "---\n# first\n---\n# second\na: 1\n"
   let style = @yamlkit.default_style()
   let formatted = @yamlkit.format_source(source, style)
-  assert_eq(formatted, "# first\n---\n\n---\n# second\na: 1\n")
+  assert_eq(formatted, "---\n# first\n---\n# second\na: 1\n")
   assert_eq(@yamlkit.format_source(formatted, style), formatted)
   assert_eq(@yamlkit.parse_documents(formatted).length(), 2)
 }
@@ -1054,4 +1054,236 @@ test "conformance: comment-spacing column ignores trailing whitespace" {
     }
   }
   assert_eq(column, 1)
+}
+
+///|
+test "conformance: to_yaml escapes control characters from any command" {
+  let node = @yaml.parse("---\na: \"x\\x7fy\\u0085z\\u2028w\"\n") catch {
+    _ => abort("parse failed")
+  }
+  let text = @yamlkit.to_yaml(node)
+  for needle in ["\\x7f", "\\x85", "\\u2028"] {
+    assert_true(text.contains(needle))
+  }
+  let reparsed = @yaml.parse(text) catch { _ => abort("output did not parse") }
+  assert_eq(@yamlkit.to_json_text(reparsed, 2), @yamlkit.to_json_text(node, 2))
+}
+
+///|
+test "conformance: compact-break marker text in data is not stripped" {
+  let marker = "!__yamlkit_compact_break_9f3c__"
+  let source = "---\na: 'x " + marker + " y'\nlist:\n  - k: 1\n    j: 2\n"
+  let style = @yamlkit.style_from_options(4, "block", "minimal", false)
+  let formatted = @yamlkit.format_source(source, style) catch {
+    _ => abort("format failed")
+  }
+  assert_true(formatted.contains(marker))
+  let before = @yaml.parse(source) catch { _ => abort("parse failed") }
+  let after = @yaml.parse(formatted) catch { _ => abort("output failed") }
+  assert_eq(@yamlkit.to_json_text(before, 2), @yamlkit.to_json_text(after, 2))
+  let again = @yamlkit.format_source(formatted, style) catch {
+    _ => abort("second format failed")
+  }
+  assert_eq(formatted, again)
+}
+
+///|
+test "conformance: lint treats quoted empty scalar as content and catches ---word" {
+  let config = @yamlkit.LintConfig::new()
+  let (empty, _) = @yamlkit.lint_source(config, "t.yaml", "---\n\"\"\n")
+  assert_false(has_rule(empty, "empty-document"))
+  let (dashed, _) = @yamlkit.lint_source(config, "t.yaml", "---foo: 1\n")
+  assert_true(has_rule(dashed, "document-start"))
+}
+
+///|
+test "conformance: lint ignores content inside multi-line quoted scalars" {
+  let (diagnostics, _) = @yamlkit.lint_source(
+    @yamlkit.LintConfig::new(),
+    "t.yaml",
+    "---\na: \"first\n\t#bad\n  -  x\"\n",
+  )
+  for rule in ["tabs", "comment-spacing", "hyphens", "parse-error"] {
+    assert_false(has_rule(diagnostics, rule))
+  }
+}
+
+///|
+test "conformance: lint --fix trims only ASCII trailing space and keeps NBSP" {
+  let (fixed, remaining) = @yamlkit.fix_source(
+    @yamlkit.LintConfig::new(),
+    "t.yaml",
+    "---\na: x\u{00A0} \n",
+  )
+  assert_eq(remaining.length(), 0)
+  assert_eq(fixed, "---\na: x\u{00A0}\n")
+}
+
+///|
+test "conformance: partial non-mapping merge sequence is kept whole" {
+  let node = @yaml.parse("---\nbase: &b {x: 1}\nobj:\n  <<: [*b, 2]\n") catch {
+    _ => abort("parse failed")
+  }
+  let resolved = @yamlkit.resolve_aliases(node)
+  match @yamlkit.get_path(resolved, @yamlkit.parse_path("obj.\"<<\"")) {
+    Some(value) =>
+      match value.kind {
+        @yaml.Kind::Sequence(items) => assert_eq(items.length(), 2)
+        _ => abort("merge value was not kept as a sequence")
+      }
+    None => abort("merge key disappeared")
+  }
+}
+
+///|
+test "conformance: malformed and empty set values stay quoted strings" {
+  let base = @yaml.parse("---\na: 1\n") catch { _ => abort("parse failed") }
+  let bad = @yamlkit.set_path(
+    base,
+    [@yamlkit.Key("b")],
+    @yamlkit.value_from_text("[unclosed"),
+  )
+  let text = @yamlkit.to_yaml(bad)
+  let reparsed = @yaml.parse(text) catch {
+    _ => abort("fallback output failed")
+  }
+  assert_eq(
+    @yamlkit.get_path(reparsed, [@yamlkit.Key("b")]).unwrap().text,
+    "[unclosed",
+  )
+  let empty = @yamlkit.set_path(
+    base,
+    [@yamlkit.Key("c")],
+    @yamlkit.value_from_text(""),
+  )
+  let text2 = @yamlkit.to_yaml(empty)
+  let reparsed2 = @yaml.parse(text2) catch { _ => abort("empty output failed") }
+  match @yamlkit.get_path(reparsed2, [@yamlkit.Key("c")]) {
+    Some(node) =>
+      match node.kind {
+        @yaml.Kind::Str(value) => assert_eq(value, "")
+        _ => abort("empty value became non-string")
+      }
+    None => abort("empty value disappeared")
+  }
+}
+
+///|
+test "conformance: set pads sequence gaps with null" {
+  let node = @yaml.parse("---\na: [1]\n") catch { _ => abort("parse failed") }
+  let updated = @yamlkit.set_path(
+    node,
+    @yamlkit.parse_path("a[2]"),
+    @yamlkit.value_from_text("9"),
+  )
+  match @yamlkit.get_path(updated, @yamlkit.parse_path("a[1]")) {
+    Some(value) =>
+      match value.kind {
+        @yaml.Kind::Null => ()
+        _ => abort("gap was not padded with null")
+      }
+    None => abort("gap entry missing")
+  }
+  assert_eq(
+    @yamlkit.get_path(updated, @yamlkit.parse_path("a[2]")).unwrap().text,
+    "9",
+  )
+}
+
+///|
+test "conformance: comments on headers, empty values and dashes survive" {
+  let style = @yamlkit.default_style()
+  let sources = [
+    "---\na: | # header\n  body\n", "---\na: # after colon\n  b: 1\n", "---\nlist:\n  - # item\n    k: 1\n",
+    "---\na: &a # anchor note\n  x: 1\n", "---\n# head\n!!map {a: 1}\n", "---\n# c\n---\n# d\na: 1\n",
+  ]
+  let needles = [
+    "# header", "# after colon", "# item", "# anchor note", "# head", "# d",
+  ]
+  for i in 0..<sources.length() {
+    let out = @yamlkit.format_source(sources[i], style) catch {
+      _ => abort("format failed")
+    }
+    assert_true(out.contains(needles[i]))
+    let again = @yamlkit.format_source(out, style) catch {
+      _ => abort("second format failed")
+    }
+    assert_eq(out, again)
+  }
+}
+
+///|
+test "conformance: shebang is preserved by formatting" {
+  let source = "#!/usr/bin/env yamlkit\n---\na: 1\n"
+  let out = @yamlkit.format_source(source, @yamlkit.default_style()) catch {
+    _ => abort("format failed")
+  }
+  assert_eq(out, source)
+  let again = @yamlkit.format_source(out, @yamlkit.default_style()) catch {
+    _ => abort("second format failed")
+  }
+  assert_eq(out, again)
+}
+
+///|
+test "conformance: replacing a tagged flow root keeps its leading comment" {
+  let node = @yaml.parse("---\n# leading\n!!map {a: 1}\n") catch {
+    _ => abort("parse failed")
+  }
+  let updated = @yamlkit.set_path(node, [], @yamlkit.value_from_text("hello"))
+  let text = @yamlkit.to_yaml(updated)
+  assert_true(text.contains("# leading"))
+  assert_false(text.contains("!!map"))
+}
+
+///|
+test "conformance: gen escapes reserved keywords and type names" {
+  let node = @yaml.parse("---\nloop: 1\nimport: 2\nbreak: 3\n") catch {
+    _ => abort("parse failed")
+  }
+  let code = @yamlkit.generate_types(node, "Array")
+  assert_true(code.contains("struct Array_ {"))
+  assert_true(code.contains("loop_ : Int"))
+  assert_true(code.contains("import_ : Int"))
+  assert_true(code.contains("break_ : Int"))
+}
+
+///|
+test "conformance: schema uses total NaN equality and rejects non-finite integers" {
+  let nan = @yaml.loads(".nan\n")
+  assert_eq(
+    @yamlkit.validate_schema(nan, @yaml.loads("const: .nan\n")).length(),
+    0,
+  )
+  assert_eq(
+    @yamlkit.validate_schema(nan, @yaml.loads("enum: [.nan]\n")).length(),
+    0,
+  )
+  assert_eq(
+    @yamlkit.validate_schema(
+      @yaml.loads("[.nan, .nan]\n"),
+      @yaml.loads("type: array\nuniqueItems: true\n"),
+    ).length(),
+    1,
+  )
+  let int_schema = @yaml.loads("type: integer\n")
+  assert_eq(
+    @yamlkit.validate_schema(@yaml.loads(".inf\n"), int_schema).length(),
+    1,
+  )
+  assert_eq(@yamlkit.validate_schema(nan, int_schema).length(), 1)
+}
+
+///|
+test "conformance: marker-less multi-document flow formatting is idempotent" {
+  let style = @yamlkit.style_from_options(2, "flow", "minimal", false)
+  let source = "# lead\nroot: '0755'\n---\nroot:\n  k: [1, 2]\n"
+  let once = @yamlkit.format_source(source, style) catch {
+    _ => abort("format failed")
+  }
+  let twice = @yamlkit.format_source(once, style) catch {
+    _ => abort("second format failed")
+  }
+  assert_eq(once, twice)
+  assert_true(once.contains("# lead"))
 }

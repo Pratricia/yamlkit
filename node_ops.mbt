@@ -148,14 +148,19 @@ fn apply_merge_keys(
           sources.push(source)
         }
         @yaml.Kind::Sequence(items) => {
+          // Per YAML 1.1 the value of a merge key is a mapping or a non-empty
+          // sequence made only of mappings.  Anything else (including a
+          // sequence with a scalar mixed in) is not a merge value: keep the
+          // whole pair as an ordinary key instead of silently dropping items.
           let found : Array[Array[(@yaml.Node, @yaml.Node)]] = []
+          let mut all_maps = items.length() > 0
           for item in items {
             match item.kind {
               @yaml.Kind::Mapping(source) => found.push(source)
-              _ => ()
+              _ => all_maps = false
             }
           }
-          if found.length() > 0 {
+          if all_maps {
             merged_any = true
             for source in found {
               sources.push(source)
@@ -679,7 +684,10 @@ fn set_at(
               next_items.push(items[i])
             }
           }
-          while next_items.length() <= index {
+          while next_items.length() < index {
+            next_items.push(@yaml.Node::of_kind(@yaml.Kind::Null, "null"))
+          }
+          if next_items.length() == index {
             let child = if at + 1 < segments.length() {
               set_at(fresh_container(segments[at + 1]), segments, at + 1, value)
             } else {
@@ -1141,16 +1149,23 @@ fn count_node(node : @yaml.Node, depth : Int32, stats : NodeStats) -> Unit {
 /// stores a string.
 pub fn value_from_text(text : String) -> @yaml.Node {
   if text.length() == 0 {
-    return @yaml.Node::scalar("")
+    let base = @yaml.Node::scalar("")
+    return rebuild(base, base.kind, @yaml.ScalarStyle::Double, false)
   }
   @yaml.parse(text) catch {
-    _ => @yaml.Node::scalar(text)
+    _ => {
+      // Text that is not valid YAML is kept as a string, but it may begin
+      // with an indicator (`[unclosed`, `*x`, ...) that a plain scalar
+      // cannot represent.  Emit it double-quoted so the result stays valid.
+      let base = @yaml.Node::scalar(text)
+      rebuild(base, base.kind, @yaml.ScalarStyle::Double, false)
+    }
   }
 }
 
 ///|
 pub fn to_yaml(node : @yaml.Node) -> String {
-  @yaml.emit(node)
+  emit_stream([node])
 }
 
 ///|

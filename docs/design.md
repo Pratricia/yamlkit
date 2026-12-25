@@ -370,6 +370,34 @@ comments stay with the empty doc; duplicate mapping keys apply a path's
 comments once to the first occurrence that does not already carry them, so
 repeated formatting cannot duplicate comments.
 
+### Comment ownership and output safety (0.1.24)
+
+`to_yaml` / `emit_stream` are the single emission path for `fmt`, `get --yaml`,
+`set`, `unset` and `merge`, so control-character escaping and shebang
+restoration apply everywhere. The temporary compact-break tag is chosen from
+text absent in the document, so it cannot collide with user data. The lexical
+comment scanner also records inline comments on block-scalar headers, empty
+`key:` values, sequence dashes/empty entries, property-only lines and `---`
+markers, and ignores colons inside flow braces when deciding whether a line is
+a mapping pair. Empty documents emit their leading comments after their own
+marker; marker-less first documents insert a synthetic marker after their
+leading comments, keeping repeated formatting byte-identical. Shebang comments
+(`#!...`) are restored from the source after emission because the YAML writer
+would otherwise insert a space after `#`.
+
+The linter distinguishes real YAML structure from scalar data: `tabs`,
+`comment-spacing` and `hyphens` skip continuation lines of multi-line quoted
+scalars, `hyphens` requires a node starting on the line (except in the text
+pass after a `parse-error`, where parser events are incomplete), and the event
+parser gets a copy with tabs in quoted-scalar separation masked. `--fix` trims
+only ASCII space/tab so NBSP data survives. Regex compilation rejects any
+ASCII letter/digit escape outside the documented subset (`\d\D\w\W\s\S`,
+`\n\r\t\f\v` and escaped punctuation). `gen` escapes the full reserved-word
+list and built-in type names with a trailing `_`. Schema comparisons use
+`json_equal` (NaN total equality) and `integer` requires a finite number.
+Malformed path suffixes are rejected by `parse_path`; mixed command-line
+`--exclude` / `--ignore` patterns keep their order for last-match-wins.
+
 ### Formatting safety check
 
 `fmt --debug-check` compares the resolved JSON projection of each document

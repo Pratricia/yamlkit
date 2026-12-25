@@ -78,6 +78,11 @@ test "regex: invalid patterns are rejected and hostile ones stay fast" {
   assert_true(compile_regex("a{5,2}") is None)
   assert_true(compile_regex("\\") is None)
   assert_true(compile_regex("(?=x)") is None)
+  assert_true(compile_regex("\\1") is None)
+  assert_true(compile_regex("\\b") is None)
+  assert_true(compile_regex("\\x41") is None)
+  assert_true(compile_regex("\\p{L}") is None)
+  assert_true(compile_regex("\\k<x>") is None)
   assert_true(compile_regex("a{1001}") is None)
   assert_true(compile_regex("(a{1000}){1000}") is None)
   // Classic catastrophic-backtracking shapes finish because the NFA tracks a

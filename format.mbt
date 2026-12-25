@@ -159,6 +159,65 @@ fn requested_flow(
 let compact_break_tag : String = "!__yamlkit_compact_break_9f3c__"
 
 ///|
+/// Whether any text that will be emitted from `node` contains `needle`.  The
+/// internal compact-break tag is stripped from the emitted output by a plain
+/// text replacement, so a document that already contains that text would lose
+/// its own characters.  Pick a tag guaranteed to be absent from the document.
+fn node_contains_text(node : @yaml.Node, needle : String) -> Bool {
+  if node.text.contains(needle) {
+    return true
+  }
+  for note in node.before {
+    if note.contains(needle) {
+      return true
+    }
+  }
+  match node.after {
+    Some(note) => if note.contains(needle) { return true }
+    None => ()
+  }
+  match node.anchor {
+    Some(name) => if name.contains(needle) { return true }
+    None => ()
+  }
+  match node.tag {
+    Some(tag) => if tag.contains(needle) { return true }
+    None => ()
+  }
+  match node.kind {
+    @yaml.Kind::Mapping(pairs) => {
+      for pair in pairs {
+        let (key, value) = pair
+        if node_contains_text(key, needle) || node_contains_text(value, needle) {
+          return true
+        }
+      }
+      false
+    }
+    @yaml.Kind::Sequence(items) => {
+      for item in items {
+        if node_contains_text(item, needle) {
+          return true
+        }
+      }
+      false
+    }
+    _ => false
+  }
+}
+
+///|
+fn choose_compact_break_tag(node : @yaml.Node) -> String {
+  let mut tag = compact_break_tag
+  let mut suffix = 1
+  while node_contains_text(node, tag) {
+    tag = compact_break_tag + "_" + suffix.to_string()
+    suffix = suffix + 1
+  }
+  tag
+}
+
+///|
 fn node_with_tag(node : @yaml.Node, tag : String) -> @yaml.Node {
   {
     kind: node.kind,
@@ -232,27 +291,28 @@ fn has_compact_break_comments(node : @yaml.Node) -> Bool {
 fn mark_compact_sequence_items(
   node : @yaml.Node,
   force_all : Bool,
+  tag : String,
 ) -> @yaml.Node {
   match node.kind {
     @yaml.Kind::Mapping(pairs) => {
       let out : Array[(@yaml.Node, @yaml.Node)] = []
       for pair in pairs {
         let (key, value) = pair
-        out.push((key, mark_compact_sequence_items(value, force_all)))
+        out.push((key, mark_compact_sequence_items(value, force_all, tag)))
       }
       rebuild(node, @yaml.Kind::Mapping(out), node.style, node.flow)
     }
     @yaml.Kind::Sequence(items) => {
       let out : Array[@yaml.Node] = []
       for item in items {
-        let inner = mark_compact_sequence_items(item, force_all)
+        let inner = mark_compact_sequence_items(item, force_all, tag)
         let marked = match inner.kind {
           @yaml.Kind::Mapping(_) | @yaml.Kind::Sequence(_) =>
             if !inner.flow &&
               inner.tag is None &&
               inner.anchor is None &&
               (force_all || compact_break_needed(inner)) {
-              node_with_tag(inner, compact_break_tag)
+              node_with_tag(inner, tag)
             } else {
               inner
             }
@@ -741,6 +801,74 @@ fn has_forbidden_output_char(text : String) -> Bool {
 }
 
 ///|
+/// `moonyaml` writes every `before` comment as `# ` + its text, so a source
+/// comment `#!...` (a shebang) comes out as `# !...`.  Restore those lines
+/// from the source; `text` is the freshly emitted stream.  Matching is by the
+/// comment text after `#` and ignores indentation, because sorting can move
+/// the comment with its key.  Block-scalar content lines are never touched.
+fn restore_shebang_lines(source : String, text : String) -> String {
+  let src_lines = split_lines(to_lf(strip_bom(source)))
+  let norms : Array[String] = []
+  let rests : Array[String] = []
+  for line in src_lines {
+    let trimmed = line.trim()
+    if trimmed.has_prefix("#!") {
+      let rest = trimmed[1:].to_owned()
+      norms.push("# " + rest)
+      rests.push(rest)
+    }
+  }
+  if norms.length() == 0 {
+    return text
+  }
+  let out_blocks = block_scalar_lines(to_lf(strip_bom(text)))
+  let out_lines = split_lines(text)
+  let used : Array[Bool] = []
+  for _ in norms {
+    used.push(false)
+  }
+  let result : Array[String] = []
+  for line_index in 0..<out_lines.length() {
+    let line = out_lines[line_index]
+    let trimmed = line.trim().to_owned()
+    let mut replaced = false
+    if !out_blocks.contains(line_index + 1) {
+      for i in 0..<norms.length() {
+        if !used[i] && norms[i] == trimmed {
+          used[i] = true
+          let chars = chars_of(line)
+          let mut p = 0
+          while p < chars.length() && (chars[p] == ' ' || chars[p] == '\t') {
+            p = p + 1
+          }
+          let buf = StringBuilder()
+          for k in 0..<p {
+            buf.write_char(chars[k])
+          }
+          buf.write_char('#')
+          buf.write_string(rests[i])
+          result.push(buf.to_string())
+          replaced = true
+          break
+        }
+      }
+    }
+    if !replaced {
+      result.push(line)
+    }
+  }
+  let buf = StringBuilder()
+  let ended = text.has_suffix("\n")
+  for i in 0..<result.length() {
+    buf.write_string(result[i])
+    if i + 1 < result.length() || ended {
+      buf.write_char('\n')
+    }
+  }
+  buf.to_string()
+}
+
+///|
 /// Format a whole stream, keeping document boundaries.  Comments survive
 /// because the rewrite only ever touches structure and quoting.
 pub fn format_source(
@@ -790,6 +918,7 @@ pub fn format_source(
       result = buf.to_string()
     }
   }
+  let result = restore_shebang_lines(source, result)
   if has_forbidden_output_char(result) {
     raise @yaml.Refused::BadTag(
       { at: 0, line: 1, column: 1, },

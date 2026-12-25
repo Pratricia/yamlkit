@@ -57,8 +57,8 @@ Fixed by `--fix` outside block scalars.
 A tab in indentation is not YAML. Parsers disagree about it, so the file works
 in one tool and fails in another. Rule: indentation is spaces only.
 
-Tab characters *inside* a quoted string or a block scalar are fine and are not
-reported.
+Tab characters *inside* a quoted string (including continuation lines of a
+multi-line quoted scalar) or a block scalar are fine and are not reported.
 
 Not fixed automatically: replacing a tab with the right number of spaces is a
 guess.
@@ -108,12 +108,15 @@ name: demo
 name: demo
 ```
 
-A leading `%YAML` or `%TAG` directive satisfies the rule. Fixed by `--fix`.
+The marker must be `---` followed by whitespace or the end of the line
+(`---foo` is an ordinary key and is still reported). A leading `%YAML` or
+`%TAG` directive satisfies the rule. Fixed by `--fix`.
 
 ## empty-document (warning)
 
 A document between `---` markers has no content: a stray separator was
-probably left behind.
+probably left behind. An explicit empty string (`""`, `''`, or an empty block
+scalar) is content, not an empty document.
 
 Not fixed automatically: deleting a document changes the stream's shape, and
 `---\n---` might mean something to whoever wrote it.
@@ -188,7 +191,10 @@ Not fixed automatically.
 
 A standalone comment line starts with `#` and no space, which reads like a
 commented-out directive rather than prose. `#!` (shebang), `##` (decorative)
-and `# ` are accepted. Inline comments after a value are left as written.
+and `# ` are accepted. Inline comments after a value are left as written, and
+a `#` line inside a multi-line quoted scalar is string data, not a comment.
+`--fix` changes `#bad` to `# bad`; `#!` shebang comments are preserved by the
+formatter.
 
 ```yaml
 # bad
@@ -234,7 +240,9 @@ Like yamllint's `empty-lines`, the rule accepts options under `rules:`:
 
 A block sequence entry has more than one space after `-`. One space is the
 conventional indent, and extra spaces make sibling entries line up differently
-from their keys.
+from their keys. A `-  ...` line that is continuation content of a plain,
+multi-line quoted or flow scalar is data, not a sequence entry, and is not
+reported.
 
 ```yaml
 # bad

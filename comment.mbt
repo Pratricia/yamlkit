@@ -291,12 +291,22 @@ fn parser_safe_source(source : String, blocks : Map[Int32, Unit]) -> String {
     } else {
       let chars = chars_of(line)
       let blank_comment = is_bare_question_comment_line(chars)
+      let starts_in_quote = quote != '\u{0}'
+      let leading = leading_spaces(line)
       let mut i = 0
       while i < chars.length() {
         let c = chars[i]
         if quote != '\u{0}' {
-          out.write_char(c)
+          // A tab in the indentation of a multi-line quoted scalar is scalar
+          // separation, not YAML indentation (the strict parser rejects it).
+          // Replace it with a space of the same width in the parser copy.
+          if starts_in_quote && i < leading && c == '\t' {
+            out.write_char(' ')
+          } else {
+            out.write_char(c)
+          }
           if quote == '"' && c == '\\' && i + 1 < chars.length() {
+            out.write_char(chars[i + 1])
             out.write_char(chars[i + 1])
             i = i + 2
             continue
@@ -418,6 +428,7 @@ fn split_mapping(line : StringView) -> (String, String)? {
   let text = strip_leading(line)
   let chars = chars_of(text)
   let mut i = 0
+  let mut flow_depth = 0
   while i < chars.length() {
     let c = chars[i]
     if c == '"' || c == '\'' {
@@ -436,7 +447,13 @@ fn split_mapping(line : StringView) -> (String, String)? {
       i = i + 1
       continue
     }
-    if c == ':' &&
+    if c == '[' || c == '{' {
+      flow_depth = flow_depth + 1
+    } else if (c == ']' || c == '}') && flow_depth > 0 {
+      flow_depth = flow_depth - 1
+    }
+    if flow_depth == 0 &&
+      c == ':' &&
       (i + 1 >= chars.length() || chars[i + 1] == ' ' || chars[i + 1] == '\t') {
       let key = unquote_key(chars_slice(chars, 0, i).trim().to_owned())
       let rest = if i + 1 >= chars.length() {
@@ -780,6 +797,95 @@ fn scan_block_quote(line : String, quote_in : Char) -> Char {
 }
 
 ///|
+/// The inline comment on a block-scalar header (`key: | # note`), without
+/// its `#`.  `moonyaml`'s reader does not consume a comment after the `|` /
+/// `>` header, so the formatter would otherwise lose it.  Quotes and
+/// verbatim tags are skipped so a `#` inside a key or URI is not mistaken
+/// for the comment.
+fn line_comment_start(line : StringView) -> Int32? {
+  let chars = chars_of(line)
+  let mut quote = '\u{0}'
+  let mut i = 0
+  while i < chars.length() {
+    let c = chars[i]
+    if quote != '\u{0}' {
+      if quote == '"' && c == '\\' && i + 1 < chars.length() {
+        i = i + 2
+        continue
+      }
+      if quote == '\'' &&
+        c == '\'' &&
+        i + 1 < chars.length() &&
+        chars[i + 1] == '\'' {
+        i = i + 2
+        continue
+      }
+      if c == quote {
+        quote = '\u{0}'
+      }
+      i = i + 1
+      continue
+    }
+    if c == '!' &&
+      i + 1 < chars.length() &&
+      chars[i + 1] == '<' &&
+      (i == 0 || is_token_boundary(chars[i - 1])) {
+      let mut j = i + 2
+      while j < chars.length() && chars[j] != '>' {
+        j = j + 1
+      }
+      i = if j < chars.length() { j + 1 } else { j }
+      continue
+    }
+    if (c == '"' || c == '\'') && (i == 0 || is_token_boundary(chars[i - 1])) {
+      quote = c
+      i = i + 1
+      continue
+    }
+    if c == '#' && (i == 0 || chars[i - 1] == ' ' || chars[i - 1] == '\t') {
+      return Some(i)
+    }
+    i = i + 1
+  }
+  None
+}
+
+///|
+fn block_header_comment(line : StringView) -> String? {
+  let chars = chars_of(line)
+  match line_comment_start(line) {
+    Some(pos) => {
+      let text = chars_slice(chars, pos, chars.length()).trim().to_owned()
+      Some(strip_hash(text))
+    }
+    None => None
+  }
+}
+
+///|
+/// Split `line` at its inline comment, returning the code before it and the
+/// comment text without its `#` and one leading space.
+fn split_line_comment(line : StringView) -> (String, String?) {
+  let chars = chars_of(line)
+  match line_comment_start(line) {
+    Some(pos) => {
+      let clean = chars_slice(chars, 0, pos)
+      let note_text = chars_slice(chars, pos, chars.length()).trim().to_owned()
+      (clean, Some(strip_hash(note_text)))
+    }
+    None => (line.to_owned(), None)
+  }
+}
+
+///|
+/// Whether a value slot contains nothing but node properties (`&anchor`,
+/// `!tag`) after spaces, i.e. the following indented block is the value.
+fn value_is_empty_or_props(text : StringView) -> Bool {
+  let chars = chars_of(text)
+  skip_node_properties(chars, 0) >= chars.length()
+}
+
+///|
 /// Attach every standalone comment in `source` to the node it sits above.
 pub fn attach_comments(
   source : String,
@@ -893,6 +999,18 @@ pub fn attach_comments(
         }
         doc_opened = false
       }
+      match block_header_comment(line) {
+        Some(note) =>
+          if is_start {
+            // A comment after `---` belongs to this document: for an empty
+            // document it is flushed to root_add at the next marker, and for
+            // a non-empty one it attaches to the first node below.
+            pending.push(note)
+          } else {
+            root_add[doc] = append_lines(root_add[doc], [note])
+          }
+        None => ()
+      }
       after_marker = is_start
       frames.clear()
       pending_parent = None
@@ -987,10 +1105,13 @@ pub fn attach_comments(
         attached[doc].push((path, pending))
         pending = []
       }
-      let rest = strip_leading(trimmed[1:].to_owned()).trim()
-      match split_mapping(rest) {
+      let (code_line, line_note) = split_line_comment(line)
+      let code_trimmed = code_line.trim()
+      let rest = strip_leading(code_trimmed[1:].to_owned()).trim()
+      let rest_map = split_mapping(rest)
+      match rest_map {
         Some((key, value)) =>
-          if value.length() == 0 {
+          if value.length() == 0 || value_is_empty_or_props(value) {
             pending_parent = Some(push_segment(path, Key(key)))
             pending_indent = indent
           } else {
@@ -1005,24 +1126,57 @@ pub fn attach_comments(
           pending_indent = indent
         }
       }
+      let header_line = block_header_line(line) is Some(_)
+      if header_line || line_note is Some(_) {
+        match line_note {
+          Some(note) => {
+            let comment_only = match rest_map {
+              Some((_key, value)) =>
+                value.length() == 0 || value_is_empty_or_props(value)
+              None => rest.length() == 0 || value_is_empty_or_props(rest)
+            }
+            if header_line || comment_only {
+              attached[doc].push((path, [note]))
+            }
+          }
+          None => ()
+        }
+      }
     } else {
-      match split_mapping(line) {
+      let (code_line, line_note) = split_line_comment(line)
+      match split_mapping(code_line) {
         Some((key, value)) => {
           let path = push_segment(frame.path, Key(key))
           if pending.length() > 0 {
             attached[doc].push((path, pending))
             pending = []
           }
-          if value.length() == 0 {
+          let header_line = block_header_line(line) is Some(_)
+          let empty_or_props = value.length() == 0 ||
+            value_is_empty_or_props(value)
+          if header_line || empty_or_props {
+            match line_note {
+              Some(note) => attached[doc].push((path, [note]))
+              None => ()
+            }
+          }
+          if empty_or_props {
             pending_parent = Some(path)
             pending_indent = indent
           }
         }
-        None =>
+        None => {
           if pending.length() > 0 {
             attached[doc].push((frame.path, pending))
             pending = []
           }
+          if block_header_line(line) is Some(_) {
+            match line_note {
+              Some(note) => attached[doc].push((frame.path, [note]))
+              None => ()
+            }
+          }
+        }
       }
     }
     if flow_active {

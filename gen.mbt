@@ -57,6 +57,21 @@ let moonbit_keywords : Array[String] = [
   "for", "while", "return", "true", "false", "init", "main", "pub", "priv", "test",
   "derive", "guard", "async", "try", "catch", "raise", "with", "where", "const",
   "extern", "using", "extend", "suberror", "enumview", "as", "is", "in", "not", "opaque",
+  // Reserved words accepted by the parser as future keywords.  A generated
+  // struct field with one of these names fails `moon check --deny-warn`.
+   "abstract", "alias", "await", "break", "continue", "do", "dyn", "final", "import",
+  "loop", "macro", "module", "move", "override", "package", "protected", "ref", "static",
+  "super", "unsafe", "use", "virtual", "void", "volatile", "yield",
+]
+
+///|
+/// Type names that MoonBit or the generated `@json` helpers already use.
+/// Declaring `struct Array { items : Array[String] }` shadows the built-in
+/// `Array`, and `struct Json { empty : Json }` would refer to itself instead
+/// of the empty-map type `Json`; suffix those names just like keywords.
+let moonbit_reserved_types : Array[String] = [
+  "Array", "String", "Int", "Bool", "Option", "Json", "Byte", "Double", "Unit", "Self",
+  "Map", "Error", "FixedArray", "Char", "Float", "Int32", "Int64", "UInt",
 ]
 
 ///|
@@ -120,15 +135,20 @@ fn looks_integral(text : StringView) -> Bool {
 /// Two keys that normalize to the same CamelCase name (`a-b` and `a_b`) must
 /// not produce two structs with the same name; suffix later ones instead.
 fn unique_struct_name(base : String, taken : Array[String]) -> String {
-  if !taken.contains(base) {
-    taken.push(base)
-    return base
+  let prefix = if moonbit_reserved_types.contains(base) {
+    base + "_"
+  } else {
+    base
+  }
+  if !taken.contains(prefix) {
+    taken.push(prefix)
+    return prefix
   }
   let mut n = 2
-  while taken.contains("\{base}\{n}") {
+  while taken.contains("\{prefix}\{n}") {
     n = n + 1
   }
-  let name = "\{base}\{n}"
+  let name = "\{prefix}\{n}"
   taken.push(name)
   name
 }

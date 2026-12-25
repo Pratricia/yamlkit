@@ -28,7 +28,9 @@ fn type_matches(value : @json.Json, name : String) -> Bool {
     "number" => json_type_name(value) == "number"
     "integer" =>
       match value {
-        @json.Json::Number(d, ..) => d.floor() == d
+        // A finite number with no fractional part.  NaN and +/-Infinity are
+        // not JSON integers even though `floor(inf) == inf`.
+        @json.Json::Number(d, ..) => d == d && d.floor() == d && d - d == 0.0
         _ => false
       }
     "string" => json_type_name(value) == "string"
@@ -210,7 +212,7 @@ fn validate_at(
   }
   match rules.get("const") {
     Some(expected) =>
-      if !expected.equal(value) {
+      if !json_equal(expected, value) {
         issue(issues, path, "value does not match const")
       }
     None => ()
@@ -289,7 +291,7 @@ fn validate_at(
     Some(@json.Json::Array(options)) => {
       let mut found = false
       for option in options {
-        if option.equal(value) {
+        if json_equal(option, value) {
           found = true
           break
         }
@@ -424,7 +426,7 @@ fn validate_at(
           while i < items.length() && !duplicate {
             let mut j = i + 1
             while j < items.length() {
-              if items[i].equal(items[j]) {
+              if json_equal(items[i], items[j]) {
                 duplicate = true
                 break
               }
